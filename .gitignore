@@ -57,3 +57,4 @@ htmlcov/
 *.egg
 cloudcost-api_credentials.csv
 *.csv
+!frontend/public/samples/*.csv

@@ -28,6 +28,8 @@ import {
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
 import { useAuth } from '../context/AuthContext'
+import BillingImportPanel from '../components/BillingImportPanel'
+import { formatMoney } from '../utils/money'
 
 const COLORS = ['#22d3ee', '#a78bfa', '#fb923c', '#34d399', '#f472b6', '#60a5fa', '#fbbf24']
 
@@ -48,7 +50,7 @@ const LIFECYCLE_BUTTONS = [
   { kind: 'dismiss', label: 'Dismiss', from: ['open', 'accepted', 'in_progress'], className: 'bg-slate-500/20 border-slate-500/40 text-slate-200' },
 ]
 
-function SankeyNode({ x, y, width, height, payload, containerWidth }) {
+function SankeyNode({ x, y, width, height, payload, containerWidth, format = formatUsd }) {
   const labelOnLeft = x + width + 150 > containerWidth
   return (
     <g>
@@ -62,13 +64,13 @@ function SankeyNode({ x, y, width, height, payload, containerWidth }) {
         fill="#e2e8f0"
       >
         {payload.name}
-        <tspan fill="#7dd3fc" dx={6}>{formatUsd(payload.value)}</tspan>
+        <tspan fill="#7dd3fc" dx={6}>{format(payload.value)}</tspan>
       </text>
     </g>
   )
 }
 
-function RegionWordCloud({ items }) {
+function RegionWordCloud({ items, format = formatUsd }) {
   if (!items?.length) return null
   const max = Math.max(...items.map((i) => i.weight))
   return (
@@ -80,7 +82,7 @@ function RegionWordCloud({ items }) {
             key={r.name}
             className="text-slate-100 font-semibold leading-tight text-center transition-transform hover:scale-105 cursor-default"
             style={{ fontSize: `${size}rem`, opacity: 0.85 + (r.weight / max) * 0.15 }}
-            title={`${r.name}: ${formatUsd(r.cost_usd)}`}
+            title={`${r.name}: ${format(r.cost_usd)}`}
           >
             {r.name}
           </span>
@@ -317,6 +319,9 @@ export default function FinOpsIntelligence() {
 
   const focus = payload?.focus
   const executive = payload?.executive
+  const isLive = payload?.meta?.data_mode === 'live'
+  const currency = payload?.meta?.currency || 'USD'
+  const fmtSpend = (v) => formatMoney(v, currency)
   const mom = payload?.mom_trends
   const impact = payload?.impact
   const activation = payload?.activation
@@ -376,9 +381,20 @@ export default function FinOpsIntelligence() {
       {payload?.meta?.data_mode === 'demo' && (
         <div className="flex items-start gap-2 text-amber-200/90 text-sm bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>Demo dataset + seeded actions. Connect live billing ingestion to convert to production values.</span>
+          <span>Sample data. Import a billing export below to see your real spend.</span>
         </div>
       )}
+      {isLive && (
+        <div className="flex items-start gap-2 text-emerald-200/90 text-sm bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            Your billing data, {payload.meta.data_start} to {payload.meta.data_end}, in {currency}.
+            Savings actions are still examples until an infrastructure scan runs.
+          </span>
+        </div>
+      )}
+
+      <BillingImportPanel orgSlug={orgSlug} orgId={currentOrg?.id} onImported={fetchDash} />
 
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-2">
         {[
@@ -507,22 +523,22 @@ export default function FinOpsIntelligence() {
           {!investorView && (
             <>
               <section>
-                <h2 className="text-lg font-semibold text-white mb-2 flex items-center gap-2"><Globe2 className="w-5 h-5 text-primary-400" />Regions by effective cost (India-first showcase)</h2>
-                <RegionWordCloud items={focus?.region_word_cloud} />
+                <h2 className="text-lg font-semibold text-white mb-2 flex items-center gap-2"><Globe2 className="w-5 h-5 text-primary-400" />Regions by cost</h2>
+                <RegionWordCloud items={focus?.region_word_cloud} format={fmtSpend} />
               </section>
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
-                  <h3 className="text-white font-medium mb-4 flex items-center gap-2"><BarChart3 className="w-5 h-5 text-cyan-400" />Effective cost by service (USD)</h3>
+                  <h3 className="text-white font-medium mb-4 flex items-center gap-2"><BarChart3 className="w-5 h-5 text-cyan-400" />Cost by service ({currency})</h3>
                   <div className="h-[300px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={focus?.cost_by_service_monthly || []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                         <XAxis dataKey="month_label" stroke="#94a3b8" tick={{ fontSize: 11 }} />
-                        <YAxis width={84} stroke="#94a3b8" tick={{ fontSize: 11 }} tickFormatter={(v) => formatUsd(v)} />
-                        <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
+                        <YAxis width={84} stroke="#94a3b8" tick={{ fontSize: 11 }} tickFormatter={(v) => fmtSpend(v)} />
+                        <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} />
                         <Legend />
-                        {serviceKeys.map((k, i) => <Bar key={k} dataKey={k} stackId="svc" fill={COLORS[i % COLORS.length]} name={k.toUpperCase()} />)}
+                        {serviceKeys.map((k, i) => <Bar key={k} dataKey={k} stackId="svc" fill={COLORS[i % COLORS.length]} name={isLive ? k : k.toUpperCase()} />)}
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -535,8 +551,8 @@ export default function FinOpsIntelligence() {
                       <ComposedChart data={focus?.cost_by_provider_monthly || []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                         <XAxis dataKey="month_label" stroke="#94a3b8" />
-                        <YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} />
-                        <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
+                        <YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => fmtSpend(v)} />
+                        <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} />
                         <Legend />
                         {providerKeys.map((k, i) => <Bar key={k} dataKey={k} fill={COLORS[i % COLORS.length]} />)}
                         {providerKeys[0] ? <Line type="monotone" dataKey={providerKeys[0]} stroke="#fbbf24" strokeWidth={2} dot={false} name="Trend (primary series)" /> : null}
@@ -561,11 +577,11 @@ export default function FinOpsIntelligence() {
                       data={sankeyData}
                       nodeWidth={14}
                       nodePadding={22}
-                      margin={{ left: 28, right: 140, top: 24, bottom: 24 }}
-                      node={<SankeyNode />}
+                      margin={{ left: 28, right: 230, top: 24, bottom: 24 }}
+                      node={<SankeyNode format={fmtSpend} />}
                       link={{ stroke: '#7dd3fc', strokeOpacity: 0.45 }}
                     >
-                      <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
+                      <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} />
                     </Sankey>
                   </ResponsiveContainer>
                 </div>
@@ -574,7 +590,7 @@ export default function FinOpsIntelligence() {
                     {sankeyTopFlows.map((flow) => (
                       <div key={`${flow.source}-${flow.target}`} className="rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1.5">
                         <p className="text-xs text-slate-300">{flow.source} → {flow.target}</p>
-                        <p className="text-xs text-sky-300">{formatUsd(flow.value)}</p>
+                        <p className="text-xs text-sky-300">{fmtSpend(flow.value)}</p>
                       </div>
                     ))}
                   </div>
@@ -587,9 +603,9 @@ export default function FinOpsIntelligence() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart layout="vertical" data={focus?.sub_account_bars || []}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                      <XAxis type="number" stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} />
+                      <XAxis type="number" stroke="#94a3b8" tickFormatter={(v) => fmtSpend(v)} />
                       <YAxis type="category" dataKey="name" width={160} stroke="#94a3b8" tick={{ fontSize: 11 }} />
-                      <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
+                      <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} />
                       <Legend />
                       {subBarKeys.map((k, i) => <Bar key={k} dataKey={k} stackId="sub" fill={COLORS[i % COLORS.length]} name={k} />)}
                     </BarChart>
@@ -639,9 +655,9 @@ export default function FinOpsIntelligence() {
       {!loading && payload && tab === 'executive' && executive && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Spend YTD — amortized</p><p className="text-3xl font-bold text-white mt-2">{formatUsd(executive.spend_ytd_amortized_usd)}</p></div>
-            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Spend YTD — cash</p><p className="text-3xl font-bold text-white mt-2">{formatUsd(executive.spend_ytd_cash_usd)}</p></div>
-            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Monthly estimated (amortized)</p><p className="text-2xl font-bold text-emerald-400 mt-2">{formatUsd(executive.monthly_estimated?.current_amortized_usd)}</p></div>
+            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Spend YTD — amortized</p><p className="text-3xl font-bold text-white mt-2">{fmtSpend(executive.spend_ytd_amortized_usd)}</p></div>
+            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Spend YTD — cash</p><p className="text-3xl font-bold text-white mt-2">{fmtSpend(executive.spend_ytd_cash_usd)}</p></div>
+            <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-950 p-6"><p className="text-sm text-slate-400">Monthly estimated (amortized)</p><p className="text-2xl font-bold text-emerald-400 mt-2">{fmtSpend(executive.monthly_estimated?.current_amortized_usd)}</p></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
@@ -655,7 +671,7 @@ export default function FinOpsIntelligence() {
           </div>
           <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <h3 className="text-white font-medium mb-4">Daily costs by usage family</h3>
-            <div className="h-[330px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={executive.daily_by_usage_family || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" tick={{ fontSize: 10 }} interval={4} /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend wrapperStyle={{ fontSize: 11 }} />{dailyFamilies.map((f, i) => <Bar key={f} dataKey={f} stackId="u" fill={COLORS[i % COLORS.length]} />)}</BarChart></ResponsiveContainer></div>
+            <div className="h-[330px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={executive.daily_by_usage_family || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" tick={{ fontSize: 10 }} interval={4} /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => fmtSpend(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} /><Legend wrapperStyle={{ fontSize: 11 }} />{dailyFamilies.map((f, i) => <Bar key={f} dataKey={f} stackId="u" fill={COLORS[i % COLORS.length]} />)}</BarChart></ResponsiveContainer></div>
           </section>
         </div>
       )}
@@ -663,7 +679,7 @@ export default function FinOpsIntelligence() {
       {!loading && payload && tab === 'mom' && mom && (
         <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
           <h3 className="text-white font-medium mb-4 flex items-center gap-2"><TrendingUp className="w-5 h-5 text-emerald-400" />Month-over-month trend — multi-cloud</h3>
-          <div className="h-[380px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={mom.series || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend /><Bar dataKey="aws_usd" name="AWS" fill="#ff9900" /><Bar dataKey="azure_usd" name="Azure" fill="#0078d4" /><Bar dataKey="gcp_usd" name="GCP" fill="#34a853" /><Line type="monotone" dataKey="total_usd" stroke="#e2e8f0" strokeWidth={2} name="Total" /></ComposedChart></ResponsiveContainer></div>
+          <div className="h-[380px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={mom.series || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => fmtSpend(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => fmtSpend(v)} /><Legend /><Bar dataKey="aws_usd" name="AWS" fill="#ff9900" /><Bar dataKey="azure_usd" name="Azure" fill="#0078d4" /><Bar dataKey="gcp_usd" name="GCP" fill="#34a853" /><Line type="monotone" dataKey="total_usd" stroke="#e2e8f0" strokeWidth={2} name="Total" /></ComposedChart></ResponsiveContainer></div>
         </section>
       )}
 

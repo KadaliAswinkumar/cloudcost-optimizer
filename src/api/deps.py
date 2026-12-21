@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,3 +70,22 @@ async def require_org_by_slug(db: AsyncSession, user: User, slug: str) -> Organi
     if row is None:
         raise HTTPException(status_code=404, detail="organization not found")
     return row[0]
+
+
+async def authorize_org_slug(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Router-wide guard: routes name their tenant via organization_slug (query or JSON body)."""
+    slug = request.query_params.get("organization_slug")
+    is_json = request.headers.get("content-type", "").startswith("application/json")
+    if slug is None and is_json and request.method in {"POST", "PUT", "PATCH"}:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            slug = body.get("organization_slug")
+    if slug is not None:
+        await require_org_by_slug(db, user, str(slug))

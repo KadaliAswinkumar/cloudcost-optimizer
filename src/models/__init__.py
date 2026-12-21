@@ -29,6 +29,7 @@ from src.models.finops_traction import (
     FinOpsRecommendationAction,
 )
 from src.models.auth import OrganizationMember, User
+from src.models.billing import BillingCostDaily, BillingImport
 
 __all__ = [
     # AWS Models
@@ -61,5 +62,8 @@ __all__ = [
     # Accounts
     "User",
     "OrganizationMember",
+    # Imported billing data
+    "BillingImport",
+    "BillingCostDaily",
 ]
 

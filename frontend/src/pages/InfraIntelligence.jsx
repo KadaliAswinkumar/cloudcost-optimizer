@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RadioTower, Play, RefreshCw, FileJson, AlertCircle, ChevronRight, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
 import { useAuth } from '../context/AuthContext'
@@ -35,10 +36,6 @@ export default function InfraIntelligence() {
   const [optimizationBrief, setOptimizationBrief] = useState(null)
   const [onboardingSources, setOnboardingSources] = useState([])
   const [onboardingHealth, setOnboardingHealth] = useState(null)
-  const [sourceType, setSourceType] = useState('csv_focus')
-  const [sourceStatus, setSourceStatus] = useState('pending')
-  const [freshnessStatus, setFreshnessStatus] = useState('unknown')
-  const [sourceDetailsJson, setSourceDetailsJson] = useState('{\n  "notes": "initial setup"\n}')
   const [pageError, setPageError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -194,34 +191,6 @@ export default function InfraIntelligence() {
     }
   }
 
-  const saveIngestionPath = async () => {
-    setPageError('')
-    setBusy(true)
-    try {
-      let details = {}
-      try {
-        details = JSON.parse(sourceDetailsJson || '{}')
-      } catch {
-        throw new Error('Onboarding details must be valid JSON.')
-      }
-      await api.upsertFinopsOnboardingSource({
-        organization_slug: orgSlug,
-        source_type: sourceType,
-        status: sourceStatus,
-        freshness_status: freshnessStatus,
-        confidence_score: sourceStatus === 'connected' ? 0.9 : sourceStatus === 'syncing' ? 0.78 : 0.55,
-        records_ingested: Number(details.records_ingested || 0),
-        details_json: details,
-        error_message: sourceStatus === 'error' ? String(details.error || 'manual setup error') : null,
-      })
-      await loadOnboarding()
-    } catch (e) {
-      setPageError(formatApiError(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const findingsSorted = useMemo(
     () =>
       [...findings].sort((a, b) => {
@@ -260,12 +229,11 @@ export default function InfraIntelligence() {
         <>
           <div className="glass-card p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-white">Billing data onboarding paths</h2>
-              <span className="text-xs text-slate-500">for all customer types</span>
+              <h2 className="text-lg font-semibold text-white">Billing data sources</h2>
             </div>
             <p className="text-sm text-slate-400">
-              Set up any ingestion path your customer prefers: CSV/FOCUS upload, AWS CUR, Azure export,
-              GCP billing export, or API push.
+              Upload a FOCUS or AWS CUR export, or import CUR from S3 with the AWS connector below.
+              Status here updates automatically after each import.
             </p>
             {onboardingHealth && (
               <div className="grid sm:grid-cols-4 gap-3">
@@ -289,74 +257,13 @@ export default function InfraIntelligence() {
                 </div>
               </div>
             )}
-            <div className="grid sm:grid-cols-3 gap-3">
-              <label className="text-xs text-slate-500">
-                Source type
-                <select
-                  value={sourceType}
-                  onChange={(e) => setSourceType(e.target.value)}
-                  className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-sm"
-                >
-                  <option value="csv_focus">CSV / FOCUS Upload</option>
-                  <option value="aws_cur">AWS CUR</option>
-                  <option value="azure_export">Azure Export</option>
-                  <option value="gcp_billing">GCP Billing Export</option>
-                  <option value="api_push">API Push</option>
-                </select>
-              </label>
-              <label className="text-xs text-slate-500">
-                Status
-                <select
-                  value={sourceStatus}
-                  onChange={(e) => setSourceStatus(e.target.value)}
-                  className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-sm"
-                >
-                  <option value="pending">pending</option>
-                  <option value="connected">connected</option>
-                  <option value="syncing">syncing</option>
-                  <option value="error">error</option>
-                </select>
-              </label>
-              <label className="text-xs text-slate-500">
-                Freshness
-                <select
-                  value={freshnessStatus}
-                  onChange={(e) => setFreshnessStatus(e.target.value)}
-                  className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-sm"
-                >
-                  <option value="unknown">unknown</option>
-                  <option value="fresh">fresh</option>
-                  <option value="stale">stale</option>
-                  <option value="lagging">lagging</option>
-                </select>
-              </label>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Path details JSON</label>
-              <textarea
-                className="w-full min-h-[96px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-xs font-mono"
-                value={sourceDetailsJson}
-                onChange={(e) => setSourceDetailsJson(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={saveIngestionPath}
-                className="px-4 py-2 rounded-xl bg-primary-600/20 border border-primary-500/40 text-primary-200 text-sm hover:bg-primary-600/30 disabled:opacity-50"
-              >
-                Save onboarding path
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => loadOnboarding().catch(() => {})}
-                className="px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-sm hover:bg-slate-700 disabled:opacity-50"
-              >
-                Refresh path health
-              </button>
-            </div>
+            <Link
+              to="/finops"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-600/20 border border-primary-500/40 text-primary-200 text-sm hover:bg-primary-600/30"
+            >
+              Import billing data on the FinOps page
+              <ChevronRight className="w-4 h-4" />
+            </Link>
             {onboardingSources.length > 0 && (
               <div className="overflow-x-auto rounded-lg border border-slate-800">
                 <table className="w-full text-left text-sm">

@@ -15,16 +15,17 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user, list_user_organizations, require_org_by_slug
+from src.api.deps import authorize_org_slug, get_current_user, list_user_organizations
 from src.core.database import get_db
 from src.models.auth import User
+from src.services.billing.live_dashboard import build_live_dashboard
 from src.models.finops_traction import (
     FinOpsActionEvent,
     FinOpsAnomalyEvent,
@@ -32,25 +33,7 @@ from src.models.finops_traction import (
     FinOpsRecommendationAction,
 )
 
-async def _authorize_org(
-    request: Request,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> None:
-    """Every FinOps route names its tenant via organization_slug (query or JSON body)."""
-    slug = request.query_params.get("organization_slug")
-    if slug is None and request.method in {"POST", "PUT", "PATCH"}:
-        try:
-            body = await request.json()
-        except ValueError:
-            body = None
-        if isinstance(body, dict):
-            slug = body.get("organization_slug")
-    if slug is not None:
-        await require_org_by_slug(db, user, str(slug))
-
-
-router = APIRouter(prefix="/finops", tags=["FinOps Dashboard"], dependencies=[Depends(_authorize_org)])
+router = APIRouter(prefix="/finops", tags=["FinOps Dashboard"], dependencies=[Depends(authorize_org_slug)])
 
 _MISSING_FINOPS_TABLES = (
     "FinOps traction tables are not in this database yet. "
@@ -793,9 +776,13 @@ async def get_finops_dashboard(
     """
     Aggregated FinOps dashboard payload (FOCUS-inspired + executive curated widgets).
 
-    **Demo mode:** safe for production UI shell; swap backend source when billing exports are linked.
+    Live when the organization has imported billing data; otherwise the demo dataset.
     """
-    base = _demo_dashboard(team=team, provider_filter=provider, cost_type=cost_type)
+    base = await build_live_dashboard(
+        db, org_slug=organization_slug, team=team, provider_filter=provider, cost_type=cost_type
+    )
+    if base is None:
+        base = _demo_dashboard(team=team, provider_filter=provider, cost_type=cost_type)
     traction = await _metrics_from_actions(db, organization_slug)
     base.update(traction)
     return base

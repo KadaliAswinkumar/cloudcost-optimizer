@@ -12,11 +12,10 @@ if (import.meta.env.DEV) {
   console.info('[api] baseURL:', API_BASE_URL || '(same-origin → Vite proxy)')
 }
 
+// No default Content-Type: axios sets JSON for plain objects, and a forced JSON header
+// would make it serialize FormData uploads to JSON and drop the file.
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 })
 
 const TOKEN_KEY = 'cloudcost_token'
@@ -146,6 +145,28 @@ export const api = {
   runFinopsCopilotExecute: (body) => apiClient.post('/api/v1/finops/copilot/execute', body),
   evaluateFinopsPolicy: (body) => apiClient.post('/api/v1/finops/policies/validate', body),
   calculateFinopsUnitEconomics: (body) => apiClient.post('/api/v1/finops/unit-economics', body),
+
+  billing: {
+    listImports: (organizationSlug) =>
+      apiClient.get('/api/v1/finops/billing/imports', { params: { organization_slug: organizationSlug } }),
+    upload: (organizationSlug, file) => {
+      const form = new FormData()
+      form.append('file', file)
+      return apiClient.post('/api/v1/finops/billing/upload', form, {
+        params: { organization_slug: organizationSlug },
+        timeout: 10 * 60 * 1000,
+      })
+    },
+    importFromS3: (organizationSlug, body) =>
+      apiClient.post('/api/v1/finops/billing/s3-import', body, {
+        params: { organization_slug: organizationSlug },
+        timeout: 15 * 60 * 1000,
+      }),
+    deleteImport: (organizationSlug, importId) =>
+      apiClient.delete(`/api/v1/finops/billing/imports/${importId}`, {
+        params: { organization_slug: organizationSlug },
+      }),
+  },
 
   // CloudCost AI™
   getAIRecommendations: (data) => 

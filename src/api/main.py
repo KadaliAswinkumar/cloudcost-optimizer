@@ -33,6 +33,7 @@ from src.api.routes.debug import router as debug_router
 from src.api.routes.infra_intelligence import router as infra_intelligence_router
 from src.api.routes.finops_dashboard import router as finops_dashboard_router
 from src.api.routes.auth import router as auth_router
+from src.api.routes.billing import router as billing_router
 
 # Configure logging
 logging.basicConfig(
@@ -172,6 +173,7 @@ app.include_router(ai_router, prefix="/api/v1")  # CloudCost AI™
 app.include_router(spot_intelligence_router, prefix="/api/v1")  # Spot Intelligence™
 app.include_router(infra_intelligence_router, prefix="/api/v1")
 app.include_router(finops_dashboard_router, prefix="/api/v1")
+app.include_router(billing_router, prefix="/api/v1")
 
 # Only include debug endpoints in development mode
 if settings.debug:

@@ -10,9 +10,11 @@ import argparse
 import sys
 import time
 import uuid
+from pathlib import Path
 
 import httpx
 
+SAMPLE_FOCUS = Path(__file__).resolve().parents[1] / "frontend" / "public" / "samples" / "focus-sample.csv"
 RESULTS: list[tuple[str, str, int, bool, str]] = []
 
 
@@ -114,6 +116,23 @@ def smoke_auth(c: httpx.Client) -> str:
     call(c, "GET", "/api/v1/finops/dashboard", ok=(404,), params={"organization_slug": other_org["slug"]})
     call(c, "GET", f"/api/v1/intelligence/organizations/{other_org['id']}", ok=(404,))
     return r.json()["organizations"][0]["slug"]
+
+
+def smoke_billing(c: httpx.Client, slug: str) -> None:
+    v = "/api/v1/finops/billing"
+    q = {"organization_slug": slug}
+    sample = SAMPLE_FOCUS.read_bytes()
+
+    call(c, "POST", f"{v}/upload", ok=(400,), params=q, files={"file": ("bad.csv", b"a,b\n1,2\n", "text/csv")})
+    r = call(c, "POST", f"{v}/upload", ok=(201,), params=q, files={"file": ("focus-sample.csv", sample, "text/csv")})
+    dash = call(c, "GET", "/api/v1/finops/dashboard", params=q)
+    if dash is not None and dash.json().get("meta", {}).get("data_mode") != "live":
+        RESULTS.append(("CHECK", "dashboard data_mode == live", dash.status_code, False, "still demo after upload"))
+    call(c, "GET", "/api/v1/finops/dashboard", params={**q, "team": "payments-core", "cost_type": "cash"})
+    call(c, "GET", f"{v}/imports", params=q)
+    if r is not None and r.status_code == 201:
+        call(c, "DELETE", f"{v}/imports/{r.json()['id']}", params=q)
+        call(c, "POST", f"{v}/upload", ok=(201,), params=q, files={"file": ("focus-sample.csv", sample, "text/csv")})
 
 
 def smoke_finops(c: httpx.Client, slug: str) -> None:
@@ -222,6 +241,7 @@ def main() -> int:
         slug = smoke_auth(c)
         smoke_catalog(c)
         smoke_finops(c, slug)
+        smoke_billing(c, slug)
         smoke_infra(c)
 
     failures = [r for r in RESULTS if not r[3]]
