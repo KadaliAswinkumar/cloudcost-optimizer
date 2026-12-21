@@ -114,7 +114,7 @@ export default function Dashboard() {
     {
       icon: Server,
       title: 'Instance Finder',
-      description: 'Search and filter 1200+ instance types across AWS, GCP, and Azure',
+      description: 'Search and filter instance types across AWS, GCP, and Azure',
       link: '/instances',
       color: 'from-blue-500 to-cyan-500',
     },

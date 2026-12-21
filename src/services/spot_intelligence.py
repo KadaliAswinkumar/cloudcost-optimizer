@@ -500,7 +500,7 @@ class SpotIntelligence:
                     "monthly_cost": on_demand_monthly,
                     "savings_amount": 0,
                     "savings_percent": 0,
-                    "commitment": "None",
+                    "commitment": "No commitment",
                     "pros": ["No commitment", "Guaranteed availability", "Flexible"],
                     "cons": ["Most expensive", "No discounts"],
                     "best_for": "Short-term testing, unpredictable workloads"
@@ -509,7 +509,7 @@ class SpotIntelligence:
                     "monthly_cost": avg_spot_monthly,
                     "savings_amount": on_demand_monthly - avg_spot_monthly,
                     "savings_percent": ((on_demand_monthly - avg_spot_monthly) / on_demand_monthly) * 100 if on_demand_monthly > 0 else 0,
-                    "commitment": "None",
+                    "commitment": "No commitment",
                     "risk": risk_level,
                     "pros": ["Massive savings (60-90%)", "No commitment", "Flexible"],
                     "cons": ["Can be interrupted", "Requires fault tolerance"],

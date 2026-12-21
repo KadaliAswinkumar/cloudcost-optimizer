@@ -80,6 +80,10 @@ async def get_database_status(db: AsyncSession = Depends(get_db)):
             .limit(3)
         )
         sample_spot = sample_spot_result.scalars().all()
+
+        on_demand_count = on_demand_pricing.scalar() or 0
+        spot_count = spot_pricing.scalar() or 0
+        spot_history_count = spot_history.scalar() or 0
         
         return {
             "instances": {
@@ -90,12 +94,12 @@ async def get_database_status(db: AsyncSession = Depends(get_db)):
             },
             "pricing": {
                 "total": all_pricing.scalar(),
-                "on_demand": on_demand_pricing.scalar(),
-                "spot": spot_pricing.scalar(),
+                "on_demand": on_demand_count,
+                "spot": spot_count,
                 "reserved": reserved_pricing.scalar()
             },
             "spot_history": {
-                "total": spot_history.scalar()
+                "total": spot_history_count
             },
             "sample_on_demand_pricing": [
                 {
@@ -121,9 +125,9 @@ async def get_database_status(db: AsyncSession = Depends(get_db)):
             ],
             "diagnosis": {
                 "instances_loaded": total_instances > 0,
-                "on_demand_pricing_loaded": on_demand_pricing.scalar() > 0,
-                "spot_pricing_loaded": spot_pricing.scalar() > 0,
-                "spot_history_collected": spot_history.scalar() > 0,
+                "on_demand_pricing_loaded": on_demand_count > 0,
+                "spot_pricing_loaded": spot_count > 0,
+                "spot_history_collected": spot_history_count > 0,
                 "issues": []
             }
         }

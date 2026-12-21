@@ -1,29 +1,42 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import Layout from './components/Layout'
 import ErrorBoundary from './components/ErrorBoundary'
 import ProtectedRoute from './components/ProtectedRoute'
+import ScrollToTop from './components/ScrollToTop'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
-import Dashboard from './pages/Dashboard'
-import Recommendations from './pages/Recommendations'
-import InstanceFinder from './pages/InstanceFinder'
-import PriceComparison from './pages/PriceComparison'
-import CostCalculator from './pages/CostCalculator'
-import CloudCostAI from './pages/CloudCostAI'
-import SpotIntelligence from './pages/SpotIntelligence'
-import InfraIntelligence from './pages/InfraIntelligence'
-import FinOpsIntelligence from './pages/FinOpsIntelligence'
-import SavingsReadiness from './pages/SavingsReadiness'
-import PrivacyPolicy from './pages/PrivacyPolicy'
-import TermsOfService from './pages/TermsOfService'
-import SupportCenter from './pages/SupportCenter'
+
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Recommendations = lazy(() => import('./pages/Recommendations'))
+const InstanceFinder = lazy(() => import('./pages/InstanceFinder'))
+const PriceComparison = lazy(() => import('./pages/PriceComparison'))
+const CostCalculator = lazy(() => import('./pages/CostCalculator'))
+const CloudCostAI = lazy(() => import('./pages/CloudCostAI'))
+const SpotIntelligence = lazy(() => import('./pages/SpotIntelligence'))
+const InfraIntelligence = lazy(() => import('./pages/InfraIntelligence'))
+const FinOpsIntelligence = lazy(() => import('./pages/FinOpsIntelligence'))
+const SavingsReadiness = lazy(() => import('./pages/SavingsReadiness'))
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
+const TermsOfService = lazy(() => import('./pages/TermsOfService'))
+const SupportCenter = lazy(() => import('./pages/SupportCenter'))
+
+function PageLoader() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center">
+      <div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-primary-500 animate-spin" />
+    </div>
+  )
+}
 
 function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
+        <ScrollToTop />
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           {/* Public Routes */}
           <Route path="/" element={<Landing />} />
@@ -108,6 +121,7 @@ function App() {
           {/* Catch all - redirect to landing */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </ErrorBoundary>
   )

@@ -30,6 +30,22 @@
 
 /* Custom component styles */
 @layer components {
+  .ai-markdown { @apply text-slate-200 leading-relaxed space-y-3; }
+  .ai-markdown h1, .ai-markdown h2, .ai-markdown h3, .ai-markdown h4 { @apply text-white font-semibold mt-4; }
+  .ai-markdown h1 { @apply text-lg; }
+  .ai-markdown h2, .ai-markdown h3 { @apply text-base; }
+  .ai-markdown strong { @apply text-white font-semibold; }
+  .ai-markdown ul { @apply list-disc pl-5 space-y-1; }
+  .ai-markdown ol { @apply list-decimal pl-5 space-y-1; }
+  .ai-markdown code { @apply px-1.5 py-0.5 rounded bg-slate-900 text-blue-400 font-mono text-xs; }
+  .ai-markdown pre { @apply p-3 rounded-lg bg-slate-900 overflow-x-auto; }
+  .ai-markdown pre code { @apply p-0 bg-transparent; }
+  .ai-markdown table { @apply block w-full overflow-x-auto border-collapse text-xs; }
+  .ai-markdown th { @apply text-left text-slate-300 font-medium bg-slate-800/60 border border-slate-700 px-2 py-1.5; }
+  .ai-markdown td { @apply border border-slate-800 px-2 py-1.5 align-top; }
+  .ai-markdown blockquote { @apply border-l-2 border-primary-500/60 pl-3 text-slate-400; }
+  .ai-markdown hr { @apply border-slate-800; }
+
   .glass-card {
     @apply bg-slate-900/50 backdrop-blur-xl border border-slate-800/50 rounded-2xl;
   }

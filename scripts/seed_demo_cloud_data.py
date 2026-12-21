@@ -129,6 +129,29 @@ DEMO_PRICING = [
     ("azure", "Standard_D16s_v5", "eastus", "spot", "0.308"),
 ]
 
+# Fill-in estimates so every demo instance has on-demand + spot pricing in its home region.
+# provider -> (home region, spot pricing_type, $/vCPU-hr, $/GB-hr, spot ratio of on-demand)
+HOME_PRICING_MODEL = {
+    "aws": ("us-east-1", "spot", Decimal("0.031"), Decimal("0.004"), Decimal("0.30")),
+    "gcp": ("us-central1", "preemptible", Decimal("0.031"), Decimal("0.0042"), Decimal("0.29")),
+    "azure": ("eastus", "spot", Decimal("0.031"), Decimal("0.004"), Decimal("0.25")),
+}
+
+
+def derived_pricing() -> list[tuple[str, str, str, str, str]]:
+    explicit = {(p, t, r, k): Decimal(h) for p, t, r, k, h in DEMO_PRICING}
+    rows = []
+    for provider, itype, _family, vcpus, mem, _cat in DEMO_INSTANCES:
+        region, spot_type, per_cpu, per_gb, spot_ratio = HOME_PRICING_MODEL[provider]
+        on_demand = explicit.get((provider, itype, region, "on_demand"))
+        if on_demand is None:
+            on_demand = (per_cpu * vcpus + per_gb * Decimal(str(mem))).quantize(Decimal("0.0001"))
+            rows.append((provider, itype, region, "on_demand", str(on_demand)))
+        if (provider, itype, region, spot_type) not in explicit:
+            spot = (on_demand * spot_ratio).quantize(Decimal("0.0001"))
+            rows.append((provider, itype, region, spot_type, str(spot)))
+    return rows
+
 
 async def main() -> None:
     async with get_db_context() as db:
@@ -170,7 +193,7 @@ async def main() -> None:
                 if res.rowcount:
                     inserted_i += 1
 
-        for provider, itype, region, ptype, hourly in DEMO_PRICING:
+        for provider, itype, region, ptype, hourly in [*DEMO_PRICING, *derived_pricing()]:
             stmt = (
                 pg_insert(CloudPricing)
                 .values(

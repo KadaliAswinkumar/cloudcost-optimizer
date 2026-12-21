@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -213,7 +213,19 @@ def _seed_actions(org_slug: str) -> List[FinOpsRecommendationAction]:
     return seeded
 
 
+async def _lock_org_seed(session: AsyncSession, org_slug: str) -> None:
+    # Concurrent first loads (the dashboard fires several requests at once) would otherwise
+    # each pass the "count == 0" check and insert duplicate seed rows.
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"finops_seed:{org_slug}"},
+    )
+
+
 async def _ensure_seed_actions(session: AsyncSession, org_slug: str) -> None:
+    await _lock_org_seed(session, org_slug)
     count_res = await _finops_execute(
         session, select(func.count(FinOpsRecommendationAction.id)).where(FinOpsRecommendationAction.organization_slug == org_slug)
     )
@@ -225,6 +237,7 @@ async def _ensure_seed_actions(session: AsyncSession, org_slug: str) -> None:
 
 
 async def _ensure_seed_sources(session: AsyncSession, org_slug: str) -> None:
+    await _lock_org_seed(session, org_slug)
     count_res = await _finops_execute(
         session, select(func.count(FinOpsIngestionSource.id)).where(FinOpsIngestionSource.organization_slug == org_slug)
     )
@@ -255,6 +268,7 @@ async def _ensure_seed_sources(session: AsyncSession, org_slug: str) -> None:
 
 
 async def _ensure_seed_anomalies(session: AsyncSession, org_slug: str) -> None:
+    await _lock_org_seed(session, org_slug)
     count_res = await _finops_execute(
         session, select(func.count(FinOpsAnomalyEvent.id)).where(FinOpsAnomalyEvent.organization_slug == org_slug)
     )
@@ -315,6 +329,7 @@ async def _auto_detect_anomalies(session: AsyncSession, org_slug: str) -> None:
     """
     Detect simple spend/savings anomalies from recent action deltas.
     """
+    await _lock_org_seed(session, org_slug)
     now = datetime.utcnow()
     this_week_start = now - timedelta(days=7)
     prev_week_start = now - timedelta(days=14)
@@ -793,6 +808,24 @@ async def _get_action_or_404(
     return action
 
 
+_ALLOWED_FROM: Dict[str, set[str]] = {
+    "accept": {"open", "dismissed", "accepted"},
+    "in_progress": {"open", "accepted", "in_progress"},
+    "implemented": {"open", "accepted", "in_progress", "implemented"},
+    "verify": {"implemented", "verified"},
+    "rollback": {"in_progress", "implemented", "verified"},
+    "dismiss": {"open", "accepted", "in_progress", "dismissed"},
+}
+
+
+def _require_transition(action: FinOpsRecommendationAction, transition: str) -> None:
+    if action.status not in _ALLOWED_FROM[transition]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot {transition.replace('_', ' ')} a recommendation that is {action.status.replace('_', ' ')}.",
+        )
+
+
 @router.get("/recommendations")
 async def list_recommendation_actions(
     organization_slug: str = Query(..., description="Tenant slug"),
@@ -814,6 +847,7 @@ async def accept_recommendation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "accept")
     action.status = "accepted"
     action.accepted_at = datetime.utcnow()
     action.actioned_by = body.actor or action.actioned_by
@@ -837,6 +871,7 @@ async def implement_recommendation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "implemented")
     action.status = "implemented"
     now = datetime.utcnow()
     action.accepted_at = action.accepted_at or now
@@ -866,6 +901,7 @@ async def mark_recommendation_in_progress(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "in_progress")
     action.status = "in_progress"
     now = datetime.utcnow()
     action.accepted_at = action.accepted_at or now
@@ -891,6 +927,7 @@ async def verify_recommendation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "verify")
     now = datetime.utcnow()
     action.status = "verified"
     action.accepted_at = action.accepted_at or now
@@ -924,6 +961,7 @@ async def rollback_recommendation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "rollback")
     now = datetime.utcnow()
     action.status = "accepted"
     action.rolled_back_at = now
@@ -949,6 +987,7 @@ async def dismiss_recommendation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     action = await _get_action_or_404(db, body.organization_slug, recommendation_id)
+    _require_transition(action, "dismiss")
     action.status = "dismissed"
     action.dismissed_at = datetime.utcnow()
     action.actioned_by = body.actor or action.actioned_by
@@ -1000,6 +1039,7 @@ async def upsert_ingestion_source(
     body: IngestionSourceUpsertRequest,
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    await _lock_org_seed(db, body.organization_slug)
     res = await _finops_execute(
         db,
         select(FinOpsIngestionSource).where(

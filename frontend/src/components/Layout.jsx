@@ -15,7 +15,7 @@ import {
   PieChart,
   Gauge,
 } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 
 const navigation = [
@@ -203,7 +203,15 @@ export default function Layout({ children }) {
       {/* Main content */}
       <main className="lg:pl-72">
         <div className="px-4 py-8 sm:px-6 lg:px-8">
-          {children}
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-primary-500 animate-spin" />
+              </div>
+            }
+          >
+            {children}
+          </Suspense>
         </div>
       </main>
     </div>

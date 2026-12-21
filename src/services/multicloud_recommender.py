@@ -492,8 +492,23 @@ class MultiCloudRecommender:
                 "interruption_risk": interruption_risk,
                 "score": score,
             })
-        
-        return sorted(scored, key=lambda x: x["score"], reverse=True)
+
+        # Discount-vs-own-on-demand alone ties every on-demand option at 50, so blend in
+        # price relative to the cheapest candidate to make absolute cost count.
+        priced = [c["monthly_cost"] for c in scored if c["monthly_cost"] > 0]
+        if priced:
+            cheapest = min(priced)
+            for c in scored:
+                relative = 100 * cheapest / c["monthly_cost"] if c["monthly_cost"] > 0 else 0
+                c["cost_score"] = 0.5 * c["cost_score"] + 0.5 * relative
+                c["score"] = (
+                    self.WEIGHTS["cost"] * c["cost_score"]
+                    + self.WEIGHTS["fit"] * c["fit_score"]
+                    + self.WEIGHTS["performance"] * c["perf_score"]
+                    + self.WEIGHTS["risk"] * c["risk_score"]
+                )
+
+        return sorted(scored, key=lambda x: (-x["score"], x["monthly_cost"]))
     
     def _estimate_interruption_risk(
         self,

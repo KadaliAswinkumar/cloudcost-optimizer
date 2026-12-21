@@ -28,7 +28,7 @@ class FinOpsRecommendationAction(Base):
     __tablename__ = "finops_recommendation_actions"
     __table_args__ = (
         Index("ix_finops_action_org_status", "organization_slug", "status"),
-        Index("ix_finops_action_rec_org", "recommendation_id", "organization_slug"),
+        Index("ix_finops_action_rec_org", "recommendation_id", "organization_slug", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
@@ -68,7 +68,7 @@ class FinOpsIngestionSource(Base):
 
     __tablename__ = "finops_ingestion_sources"
     __table_args__ = (
-        Index("ix_finops_source_org_type", "organization_slug", "source_type"),
+        Index("ix_finops_source_org_type", "organization_slug", "source_type", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)

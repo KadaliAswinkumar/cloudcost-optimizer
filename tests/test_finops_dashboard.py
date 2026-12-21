@@ -36,12 +36,11 @@ async def test_finops_action_and_growth_flow(client: AsyncClient) -> None:
     assert accept.status_code == 200, accept.text
     assert accept.json()["status"] == "accepted"
 
-    implemented = await client.post(
-        f"/api/v1/finops/recommendations/{recommendation_id}/implemented",
-        json={"organization_slug": org, "actor": "tester", "realized_monthly_savings_usd": 1234},
+    early_verify = await client.post(
+        f"/api/v1/finops/recommendations/{recommendation_id}/verify",
+        json={"organization_slug": org, "actor": "tester"},
     )
-    assert implemented.status_code == 200, implemented.text
-    assert implemented.json()["status"] == "implemented"
+    assert early_verify.status_code == 409, early_verify.text
 
     in_progress = await client.post(
         f"/api/v1/finops/recommendations/{recommendation_id}/in-progress",
@@ -49,6 +48,19 @@ async def test_finops_action_and_growth_flow(client: AsyncClient) -> None:
     )
     assert in_progress.status_code == 200, in_progress.text
     assert in_progress.json()["status"] == "in_progress"
+
+    implemented = await client.post(
+        f"/api/v1/finops/recommendations/{recommendation_id}/implemented",
+        json={"organization_slug": org, "actor": "tester", "realized_monthly_savings_usd": 1234},
+    )
+    assert implemented.status_code == 200, implemented.text
+    assert implemented.json()["status"] == "implemented"
+
+    reaccept = await client.post(
+        f"/api/v1/finops/recommendations/{recommendation_id}/accept",
+        json={"organization_slug": org, "actor": "tester"},
+    )
+    assert reaccept.status_code == 409, reaccept.text
 
     verified = await client.post(
         f"/api/v1/finops/recommendations/{recommendation_id}/verify",

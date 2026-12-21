@@ -13,9 +13,9 @@ export default function RecommendationCard({ recommendation, rank, onClick }) {
     specs,
     pricing,
     savings,
-    score,
     interruption_analysis,
   } = recommendation
+  const score = recommendation.score ?? recommendation.scores?.overall
 
   const getRankBadge = () => {
     if (rank === 1) return { color: 'from-yellow-400 to-amber-500', label: '🥇 Best Value' }

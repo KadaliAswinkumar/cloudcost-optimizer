@@ -37,6 +37,36 @@ function formatUsd(n) {
   return `$${Number(n).toFixed(2)}`
 }
 
+// Mirrors _ALLOWED_FROM in src/api/routes/finops_dashboard.py
+const LIFECYCLE_BUTTONS = [
+  { kind: 'accept', label: 'Accept', from: ['open', 'dismissed'], className: 'bg-sky-500/20 border-sky-500/40 text-sky-200' },
+  { kind: 'in_progress', label: 'In progress', from: ['open', 'accepted'], className: 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200' },
+  { kind: 'implemented', label: 'Implemented', from: ['open', 'accepted', 'in_progress'], className: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200' },
+  { kind: 'verified', label: 'Verify', from: ['implemented'], className: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-100' },
+  { kind: 'rollback', label: 'Rollback', from: ['in_progress', 'implemented', 'verified'], className: 'bg-amber-500/20 border-amber-500/40 text-amber-200' },
+  { kind: 'dismiss', label: 'Dismiss', from: ['open', 'accepted', 'in_progress'], className: 'bg-slate-500/20 border-slate-500/40 text-slate-200' },
+]
+
+function SankeyNode({ x, y, width, height, payload, containerWidth }) {
+  const labelOnLeft = x + width + 150 > containerWidth
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={height} fill="#0ea5e9" stroke="#38bdf8" rx={2} />
+      <text
+        x={labelOnLeft ? x - 6 : x + width + 6}
+        y={y + height / 2}
+        textAnchor={labelOnLeft ? 'end' : 'start'}
+        dominantBaseline="middle"
+        fontSize={11}
+        fill="#e2e8f0"
+      >
+        {payload.name}
+        <tspan fill="#7dd3fc" dx={6}>{formatUsd(payload.value)}</tspan>
+      </text>
+    </g>
+  )
+}
+
 function RegionWordCloud({ items }) {
   if (!items?.length) return null
   const max = Math.max(...items.map((i) => i.weight))
@@ -483,7 +513,7 @@ export default function FinOpsIntelligence() {
                       <BarChart data={focus?.cost_by_service_monthly || []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                         <XAxis dataKey="month_label" stroke="#94a3b8" tick={{ fontSize: 11 }} />
-                        <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} tickFormatter={(v) => formatUsd(v)} />
+                        <YAxis width={84} stroke="#94a3b8" tick={{ fontSize: 11 }} tickFormatter={(v) => formatUsd(v)} />
                         <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
                         <Legend />
                         {serviceKeys.map((k, i) => <Bar key={k} dataKey={k} stackId="svc" fill={COLORS[i % COLORS.length]} name={k.toUpperCase()} />)}
@@ -499,7 +529,7 @@ export default function FinOpsIntelligence() {
                       <ComposedChart data={focus?.cost_by_provider_monthly || []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                         <XAxis dataKey="month_label" stroke="#94a3b8" />
-                        <YAxis stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} />
+                        <YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} />
                         <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
                         <Legend />
                         {providerKeys.map((k, i) => <Bar key={k} dataKey={k} fill={COLORS[i % COLORS.length]} />)}
@@ -526,7 +556,7 @@ export default function FinOpsIntelligence() {
                       nodeWidth={14}
                       nodePadding={22}
                       margin={{ left: 28, right: 140, top: 24, bottom: 24 }}
-                      node={{ stroke: '#38bdf8', fill: '#0ea5e9' }}
+                      node={<SankeyNode />}
                       link={{ stroke: '#7dd3fc', strokeOpacity: 0.45 }}
                     >
                       <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} />
@@ -580,12 +610,17 @@ export default function FinOpsIntelligence() {
                       <p className="text-xs text-emerald-300 mt-1">Estimated: {formatUsd(a.estimated_monthly_savings_usd)} / month</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('accept', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-sky-500/20 border border-sky-500/40 text-sky-200">Accept</button>
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('in_progress', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-indigo-500/20 border border-indigo-500/40 text-indigo-200">In progress</button>
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('implemented', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-emerald-500/20 border border-emerald-500/40 text-emerald-200">Implemented</button>
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('verified', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-emerald-500/20 border border-emerald-500/40 text-emerald-100">Verify</button>
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('rollback', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-amber-500/20 border border-amber-500/40 text-amber-200">Rollback</button>
-                      <button type="button" disabled={busyAction === a.recommendation_id} onClick={() => runAction('dismiss', a.recommendation_id)} className="px-3 py-1.5 rounded-md text-xs bg-slate-500/20 border border-slate-500/40 text-slate-200">Dismiss</button>
+                      {LIFECYCLE_BUTTONS.map((btn) => (
+                        <button
+                          key={btn.kind}
+                          type="button"
+                          disabled={busyAction === a.recommendation_id || !btn.from.includes(a.status)}
+                          onClick={() => runAction(btn.kind, a.recommendation_id)}
+                          className={`px-3 py-1.5 rounded-md text-xs border disabled:opacity-30 disabled:cursor-not-allowed ${btn.className}`}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -614,7 +649,7 @@ export default function FinOpsIntelligence() {
           </div>
           <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <h3 className="text-white font-medium mb-4">Daily costs by usage family</h3>
-            <div className="h-[330px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={executive.daily_by_usage_family || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" tick={{ fontSize: 10 }} interval={4} /><YAxis stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend wrapperStyle={{ fontSize: 11 }} />{dailyFamilies.map((f, i) => <Bar key={f} dataKey={f} stackId="u" fill={COLORS[i % COLORS.length]} />)}</BarChart></ResponsiveContainer></div>
+            <div className="h-[330px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={executive.daily_by_usage_family || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" tick={{ fontSize: 10 }} interval={4} /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend wrapperStyle={{ fontSize: 11 }} />{dailyFamilies.map((f, i) => <Bar key={f} dataKey={f} stackId="u" fill={COLORS[i % COLORS.length]} />)}</BarChart></ResponsiveContainer></div>
           </section>
         </div>
       )}
@@ -622,7 +657,7 @@ export default function FinOpsIntelligence() {
       {!loading && payload && tab === 'mom' && mom && (
         <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
           <h3 className="text-white font-medium mb-4 flex items-center gap-2"><TrendingUp className="w-5 h-5 text-emerald-400" />Month-over-month trend — multi-cloud</h3>
-          <div className="h-[380px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={mom.series || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" /><YAxis stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend /><Bar dataKey="aws_usd" name="AWS" fill="#ff9900" /><Bar dataKey="azure_usd" name="Azure" fill="#0078d4" /><Bar dataKey="gcp_usd" name="GCP" fill="#34a853" /><Line type="monotone" dataKey="total_usd" stroke="#e2e8f0" strokeWidth={2} name="Total" /></ComposedChart></ResponsiveContainer></div>
+          <div className="h-[380px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={mom.series || []}><CartesianGrid strokeDasharray="3 3" stroke="#334155" /><XAxis dataKey="label" stroke="#94a3b8" /><YAxis width={84} stroke="#94a3b8" tickFormatter={(v) => formatUsd(v)} /><Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} formatter={(v) => formatUsd(v)} /><Legend /><Bar dataKey="aws_usd" name="AWS" fill="#ff9900" /><Bar dataKey="azure_usd" name="Azure" fill="#0078d4" /><Bar dataKey="gcp_usd" name="GCP" fill="#34a853" /><Line type="monotone" dataKey="total_usd" stroke="#e2e8f0" strokeWidth={2} name="Total" /></ComposedChart></ResponsiveContainer></div>
         </section>
       )}
 

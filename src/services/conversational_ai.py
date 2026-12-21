@@ -144,7 +144,68 @@ Remember: A bad recommendation costs users money. Be precise, be accurate, be ex
             or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
             or "llama-3.3-70b-versatile"
         ).strip()
-        self._model_fallbacks = ["llama-3.1-70b-versatile", "llama-3.1-8b-instant"]
+        self._model_fallbacks = ["llama-3.1-8b-instant"]
+
+    _discovered_models: Optional[List[str]] = None
+    _NON_CHAT_MARKERS = ("whisper", "guard", "tts", "playai", "orpheus", "compound", "embed")
+    _PREFERRED_MARKERS = ("llama-3.3-70b", "gpt-oss-120b", "llama-4", "gpt-oss", "qwen", "llama", "kimi")
+
+    async def _discover_chat_models(self) -> List[str]:
+        """Ask Groq which models this key can use; Groq retires model ids regularly."""
+        cls = type(self)
+        if cls._discovered_models is not None:
+            return cls._discovered_models
+        try:
+            listing = await self.client.models.list()
+            ids = [
+                m.id
+                for m in getattr(listing, "data", []) or []
+                if getattr(m, "active", True) and not any(x in m.id.lower() for x in self._NON_CHAT_MARKERS)
+            ]
+        except Exception as e:
+            logger.warning("Groq model discovery failed: %s", e)
+            return []
+
+        def rank(model_id: str) -> int:
+            lowered = model_id.lower()
+            return next((i for i, m in enumerate(self._PREFERRED_MARKERS) if m in lowered), len(self._PREFERRED_MARKERS))
+
+        cls._discovered_models = sorted(ids, key=rank)
+        logger.info("Groq chat models available: %s", cls._discovered_models[:5])
+        return cls._discovered_models
+
+    async def _create_completion(self, messages: List[Dict], **kwargs):
+        """Try configured models first, then models discovered for this key."""
+        tried: List[str] = []
+        last_err: Optional[Exception] = None
+
+        async def attempt(models: List[str]):
+            nonlocal last_err
+            for model in models:
+                if model in tried:
+                    continue
+                tried.append(model)
+                try:
+                    response = await self.client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        temperature=0.7,
+                        max_tokens=2048,
+                        top_p=0.9,
+                        **kwargs,
+                    )
+                    return model, response
+                except Exception as e:
+                    last_err = e
+                    logger.warning("Groq chat failed for model %s: %s", model, e)
+            return None
+
+        result = await attempt([self._model_primary, *self._model_fallbacks])
+        if result is None:
+            result = await attempt((await self._discover_chat_models())[:4])
+        if result is None:
+            raise last_err if last_err else RuntimeError("No Groq chat model available")
+        return result
     
     async def chat(
         self,
@@ -194,29 +255,7 @@ Remember: A bad recommendation costs users money. Be precise, be accurate, be ex
                 # Streaming response (for real-time typing effect)
                 return await self._stream_response(messages)
             else:
-                models_to_try = [self._model_primary]
-                for m in self._model_fallbacks:
-                    if m not in models_to_try:
-                        models_to_try.append(m)
-                last_err: Optional[Exception] = None
-                response = None
-                used_model = models_to_try[0]
-                for model in models_to_try:
-                    try:
-                        response = await self.client.chat.completions.create(
-                            model=model,
-                            messages=messages,
-                            temperature=0.7,
-                            max_tokens=1024,
-                            top_p=0.9,
-                        )
-                        used_model = model
-                        break
-                    except Exception as e:
-                        last_err = e
-                        logger.warning("Groq chat failed for model %s: %s", model, e)
-                if response is None:
-                    raise last_err if last_err else RuntimeError("Groq chat failed")
+                used_model, response = await self._create_completion(messages)
                 
                 ai_message = response.choices[0].message.content
                 
@@ -242,28 +281,7 @@ Remember: A bad recommendation costs users money. Be precise, be accurate, be ex
     async def _stream_response(self, messages: List[Dict]) -> AsyncGenerator:
         """Stream the AI response word by word"""
         try:
-            models_to_try = [self._model_primary]
-            for m in self._model_fallbacks:
-                if m not in models_to_try:
-                    models_to_try.append(m)
-            stream = None
-            last_err: Optional[Exception] = None
-            for model in models_to_try:
-                try:
-                    stream = await self.client.chat.completions.create(
-                        model=model,
-                        messages=messages,
-                        temperature=0.7,
-                        max_tokens=1024,
-                        top_p=0.9,
-                        stream=True
-                    )
-                    break
-                except Exception as e:
-                    last_err = e
-                    logger.warning("Groq stream failed for model %s: %s", model, e)
-            if stream is None:
-                raise last_err if last_err else RuntimeError("Groq stream failed")
+            _, stream = await self._create_completion(messages, stream=True)
             
             async for chunk in stream:
                 if chunk.choices[0].delta.content:
@@ -300,11 +318,12 @@ Remember: A bad recommendation costs users money. Be precise, be accurate, be ex
             
             # Extract resource requirements
             vcpu_pattern = r'(\d+)\s*(?:vcpu|cpu|core)'
-            memory_pattern = r'(\d+)\s*(?:gb|gib|g)\s*(?:ram|memory)'
+            memory_pattern = r'(\d+(?:\.\d+)?)\s*(?:gb|gib)\s*(?:of\s*)?(?:ram|memory)'
+            bare_memory_pattern = r'(\d+(?:\.\d+)?)\s*(?:gb|gib)\b'
             
             import re
             vcpu_match = re.search(vcpu_pattern, message_lower)
-            memory_match = re.search(memory_pattern, message_lower)
+            memory_match = re.search(memory_pattern, message_lower) or re.search(bare_memory_pattern, message_lower)
             
             min_vcpus = int(vcpu_match.group(1)) if vcpu_match else 2
             min_memory = float(memory_match.group(1)) if memory_match else 8
@@ -334,12 +353,12 @@ Remember: A bad recommendation costs users money. Be precise, be accurate, be ex
                 )
             ).where(
                 and_(
-                    CloudInstance.vcpus >= min_vcpus * 0.8,  # Allow some flexibility
-                    CloudInstance.vcpus <= min_vcpus * 1.5,
-                    CloudInstance.memory_gb >= min_memory * 0.8,
-                    CloudInstance.memory_gb <= min_memory * 1.5,
+                    CloudInstance.vcpus >= min_vcpus,
+                    CloudInstance.vcpus <= min_vcpus * 2,
+                    CloudInstance.memory_gb >= min_memory,
+                    CloudInstance.memory_gb <= min_memory * 2,
                 )
-            ).limit(9)  # 3 per provider
+            ).order_by(CloudPricing.hourly_price.asc()).limit(60)
             
             result = await self.db.execute(query)
             rows = result.all()
