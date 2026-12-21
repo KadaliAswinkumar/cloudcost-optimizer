@@ -15,14 +15,16 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.deps import get_current_user, list_user_organizations, require_org_by_slug
 from src.core.database import get_db
+from src.models.auth import User
 from src.models.finops_traction import (
     FinOpsActionEvent,
     FinOpsAnomalyEvent,
@@ -30,7 +32,25 @@ from src.models.finops_traction import (
     FinOpsRecommendationAction,
 )
 
-router = APIRouter(prefix="/finops", tags=["FinOps Dashboard"])
+async def _authorize_org(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Every FinOps route names its tenant via organization_slug (query or JSON body)."""
+    slug = request.query_params.get("organization_slug")
+    if slug is None and request.method in {"POST", "PUT", "PATCH"}:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            slug = body.get("organization_slug")
+    if slug is not None:
+        await require_org_by_slug(db, user, str(slug))
+
+
+router = APIRouter(prefix="/finops", tags=["FinOps Dashboard"], dependencies=[Depends(_authorize_org)])
 
 _MISSING_FINOPS_TABLES = (
     "FinOps traction tables are not in this database yet. "
@@ -762,7 +782,7 @@ def _daily_usage_family(scale: float) -> List[Dict[str, Any]]:
 @router.get("/dashboard", response_model=FinOpsDashboardResponse)
 async def get_finops_dashboard(
     team: str = Query("All", description="Shared view / chargeback team"),
-    organization_slug: str = Query("global", description="Tenant slug for traction metrics"),
+    organization_slug: str = Query(..., description="Tenant slug for traction metrics"),
     provider: Optional[str] = Query(None, description="Optional: aws | azure | gcp"),
     cost_type: Literal["effective", "amortized", "cash"] = Query(
         "effective",
@@ -1093,7 +1113,9 @@ async def onboarding_health(
 async def growth_leaderboard(
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    own_slugs = {org.slug for org, _role in await list_user_organizations(db, user)}
     res = await _finops_execute(
         db,
         select(
@@ -1107,12 +1129,15 @@ async def growth_leaderboard(
         .limit(limit),
     )
     rows = []
-    for r in res.all():
+    for rank, r in enumerate(res.all(), start=1):
         realized = float(r.realized or 0)
         estimated = float(r.estimated or 0)
+        is_own = r.organization_slug in own_slugs
         rows.append(
             {
-                "organization_slug": r.organization_slug,
+                "rank": rank,
+                "is_you": is_own,
+                "organization_slug": r.organization_slug if is_own else f"Anonymous organization #{rank}",
                 "realized_monthly_savings_usd": round(realized, 2),
                 "estimated_monthly_savings_usd": round(estimated, 2),
                 "realization_rate": round((realized / estimated) * 100.0, 2) if estimated else 0,

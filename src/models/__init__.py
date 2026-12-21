@@ -28,6 +28,7 @@ from src.models.finops_traction import (
     FinOpsIngestionSource,
     FinOpsRecommendationAction,
 )
+from src.models.auth import OrganizationMember, User
 
 __all__ = [
     # AWS Models
@@ -57,5 +58,8 @@ __all__ = [
     "FinOpsIngestionSource",
     "FinOpsActionEvent",
     "FinOpsAnomalyEvent",
+    # Accounts
+    "User",
+    "OrganizationMember",
 ]
 

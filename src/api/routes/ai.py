@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Literal, Dict
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.deps import get_current_user
 from src.core.database import get_db
+from src.models.auth import User
 from src.services.ai_recommender import CloudCostAI
 from src.services.conversational_ai import ConversationalAI
 
@@ -188,7 +190,8 @@ class ChatMessage(BaseModel):
 @router.post("/chat")
 async def chat_with_ai(
     request: ChatMessage,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
 ):
     """
     Chat with CloudCost AI™ - Conversational interface

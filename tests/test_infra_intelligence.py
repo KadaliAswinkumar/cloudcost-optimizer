@@ -8,7 +8,8 @@ from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_intelligence_async_scan_findings_report_export(client: AsyncClient) -> None:
+async def test_intelligence_async_scan_findings_report_export(auth_client: AsyncClient) -> None:
+    client = auth_client
     slug = f"acme-{uuid.uuid4().hex[:8]}"
     r = await client.post(
         "/api/v1/intelligence/organizations",

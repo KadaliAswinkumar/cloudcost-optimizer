@@ -5,8 +5,8 @@ from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_finops_dashboard_returns_demo_payload(client: AsyncClient) -> None:
-    r = await client.get("/api/v1/finops/dashboard")
+async def test_finops_dashboard_returns_demo_payload(auth_client: AsyncClient) -> None:
+    r = await auth_client.get("/api/v1/finops/dashboard", params={"organization_slug": "pytest-org"})
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["meta"]["data_mode"] == "demo"
@@ -20,7 +20,8 @@ async def test_finops_dashboard_returns_demo_payload(client: AsyncClient) -> Non
 
 
 @pytest.mark.asyncio
-async def test_finops_action_and_growth_flow(client: AsyncClient) -> None:
+async def test_finops_action_and_growth_flow(auth_client: AsyncClient) -> None:
+    client = auth_client
     org = "pytest-org"
 
     dash = await client.get("/api/v1/finops/dashboard", params={"organization_slug": org})

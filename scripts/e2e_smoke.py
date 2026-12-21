@@ -89,9 +89,35 @@ def _items(body, *keys):
     return []
 
 
-def smoke_finops(c: httpx.Client) -> None:
+def smoke_auth(c: httpx.Client) -> str:
+    """Sign up a throwaway account, check tenant isolation, and return its org slug."""
+    v = "/api/v1/auth"
+    password = uuid.uuid4().hex
+    tag = uuid.uuid4().hex[:8]
+
+    other = call(c, "POST", f"{v}/signup", ok=(201,), json={
+        "name": "Smoke Other", "email": f"smoke-other-{tag}@example.com",
+        "password": password, "company": f"Smoke Other {tag}",
+    })
+    r = call(c, "POST", f"{v}/signup", ok=(201,), json={
+        "name": "Smoke User", "email": f"smoke-{tag}@example.com",
+        "password": password, "company": f"Smoke {tag}",
+    })
+    call(c, "POST", f"{v}/login", json={"email": f"smoke-{tag}@example.com", "password": password})
+    call(c, "POST", f"{v}/login", ok=(401,), json={"email": f"smoke-{tag}@example.com", "password": "wrong-pass"})
+    call(c, "GET", f"{v}/me", ok=(401,))
+    call(c, "GET", "/api/v1/finops/dashboard", ok=(401,), params={"organization_slug": "x"})
+
+    c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    call(c, "GET", f"{v}/me")
+    other_org = other.json()["organizations"][0]
+    call(c, "GET", "/api/v1/finops/dashboard", ok=(404,), params={"organization_slug": other_org["slug"]})
+    call(c, "GET", f"/api/v1/intelligence/organizations/{other_org['id']}", ok=(404,))
+    return r.json()["organizations"][0]["slug"]
+
+
+def smoke_finops(c: httpx.Client, slug: str) -> None:
     v = "/api/v1/finops"
-    slug = f"smoke-{uuid.uuid4().hex[:8]}"
     q = {"organization_slug": slug}
 
     call(c, "GET", f"{v}/dashboard", params=q)
@@ -193,8 +219,9 @@ def main() -> int:
     args = ap.parse_args()
 
     with httpx.Client(base_url=args.base, timeout=60) as c:
+        slug = smoke_auth(c)
         smoke_catalog(c)
-        smoke_finops(c)
+        smoke_finops(c, slug)
         smoke_infra(c)
 
     failures = [r for r in RESULTS if not r[3]]

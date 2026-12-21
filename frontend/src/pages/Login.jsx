@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { 
   Cloud, 
   Mail, 
@@ -10,9 +10,11 @@ import {
   EyeOff
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { formatApiError } from '../utils/apiError'
 
 export default function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { login } = useAuth()
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -28,25 +30,10 @@ export default function Login() {
     setError(null)
 
     try {
-      // Simple demo authentication (replace with real API call in production)
-      if (formData.email && formData.password) {
-        // Simulate API call
-        await new Promise(resolve => setTimeout(resolve, 1000))
-        
-        // Set authentication
-        login({
-          email: formData.email,
-          name: formData.email.split('@')[0],
-          id: Date.now()
-        })
-        
-        // Redirect to dashboard
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all fields')
-      }
+      await login(formData.email, formData.password)
+      navigate(location.state?.from?.pathname || '/dashboard', { replace: true })
     } catch (err) {
-      setError('Login failed. Please try again.')
+      setError(formatApiError(err))
     } finally {
       setLoading(false)
     }

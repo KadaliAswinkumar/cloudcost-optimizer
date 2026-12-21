@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
+import { useAuth } from '../context/AuthContext'
 
 const COLORS = ['#22d3ee', '#a78bfa', '#fb923c', '#34d399', '#f472b6', '#60a5fa', '#fbbf24']
 
@@ -109,7 +110,8 @@ export default function FinOpsIntelligence() {
   const [policyEval, setPolicyEval] = useState(null)
   const [unitEconomics, setUnitEconomics] = useState(null)
 
-  const [orgSlug, setOrgSlug] = useState('global')
+  const { organizations, currentOrg, selectOrganization } = useAuth()
+  const orgSlug = currentOrg?.slug || ''
   const [team, setTeam] = useState('All')
   const [provider, setProvider] = useState('')
   const [costType, setCostType] = useState('effective')
@@ -117,6 +119,7 @@ export default function FinOpsIntelligence() {
   const [investorView, setInvestorView] = useState(false)
 
   const fetchDash = useCallback(async () => {
+    if (!orgSlug) return
     try {
       setLoading(true)
       setError(null)
@@ -403,12 +406,15 @@ export default function FinOpsIntelligence() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 p-4 rounded-xl bg-slate-900/40 border border-slate-800">
         <label className="flex flex-col gap-1 text-xs text-slate-500">
-          Organization slug
-          <input
-            className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
-            value={orgSlug}
-            onChange={(e) => setOrgSlug(e.target.value || 'global')}
-          />
+          Organization
+          <select
+            value={currentOrg?.id || ''}
+            onChange={(e) => selectOrganization(e.target.value)}
+            disabled={organizations.length < 2}
+            className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white disabled:opacity-100"
+          >
+            {organizations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-slate-500">
           Team / shared view
@@ -693,8 +699,8 @@ export default function FinOpsIntelligence() {
                 <thead><tr className="text-slate-500 border-b border-slate-800"><th className="py-2 text-left">Org</th><th className="py-2 text-right">Realized</th><th className="py-2 text-right">Est.</th><th className="py-2 text-right">Rate</th></tr></thead>
                 <tbody>
                   {leaderboard.map((row) => (
-                    <tr key={row.organization_slug} className="border-b border-slate-800/70 text-slate-200">
-                      <td className="py-2">{row.organization_slug}</td>
+                    <tr key={row.rank} className={`border-b border-slate-800/70 ${row.is_you ? 'text-emerald-300 font-medium' : 'text-slate-200'}`}>
+                      <td className="py-2">{row.is_you ? `${currentOrg?.name || row.organization_slug} (you)` : row.organization_slug}</td>
                       <td className="py-2 text-right">{formatUsd(row.realized_monthly_savings_usd)}</td>
                       <td className="py-2 text-right">{formatUsd(row.estimated_monthly_savings_usd)}</td>
                       <td className="py-2 text-right">{row.realization_rate}%</td>

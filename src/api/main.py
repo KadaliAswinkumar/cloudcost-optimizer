@@ -32,6 +32,7 @@ from src.api.routes.spot_intelligence import router as spot_intelligence_router
 from src.api.routes.debug import router as debug_router
 from src.api.routes.infra_intelligence import router as infra_intelligence_router
 from src.api.routes.finops_dashboard import router as finops_dashboard_router
+from src.api.routes.auth import router as auth_router
 
 # Configure logging
 logging.basicConfig(
@@ -162,6 +163,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # Include routers
 app.include_router(health_router)
+app.include_router(auth_router, prefix="/api/v1")
 app.include_router(instances_router, prefix="/api/v1")
 app.include_router(pricing_router, prefix="/api/v1")
 app.include_router(recommendations_router, prefix="/api/v1")

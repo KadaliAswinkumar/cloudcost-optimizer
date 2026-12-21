@@ -13,9 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.deps import get_current_user, list_user_organizations, require_org_by_id
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.field_encryption import encrypt_string
+from src.models.auth import OrganizationMember, User
 from src.models.infra_intelligence import (
     AlertRule,
     AssetSnapshot,
@@ -83,8 +85,9 @@ async def _load_report(
     org_id: str,
     report_id: str,
     db: AsyncSession,
+    user: User,
 ) -> InfraReport:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     res = await _intel_execute(
         db,
         select(InfraReport).where(
@@ -98,12 +101,14 @@ async def _load_report(
     return report
 
 
-async def _get_org(session: AsyncSession, org_id: str) -> Organization:
-    res = await _intel_execute(session, select(Organization).where(Organization.id == org_id))
-    org = res.scalar_one_or_none()
-    if not org:
-        raise HTTPException(status_code=404, detail="organization not found")
-    return org
+async def _get_org(session: AsyncSession, org_id: str, user: User) -> Organization:
+    try:
+        return await require_org_by_id(session, user, org_id)
+    except (ProgrammingError, OperationalError) as exc:
+        if _intel_schema_missing(exc):
+            await session.rollback()
+            raise HTTPException(status_code=503, detail=_MISSING_INTEL_TABLES) from exc
+        raise
 
 
 async def _load_scan(session: AsyncSession, org_id: str, scan_id: str) -> ScanJob:
@@ -138,6 +143,7 @@ async def _latest_snapshot_for_scan(session: AsyncSession, scan_id: str) -> Asse
 async def create_organization(
     body: OrganizationCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Organization:
     existing = await _intel_execute(db, select(Organization).where(Organization.slug == body.slug))
     if existing.scalar_one_or_none():
@@ -154,6 +160,8 @@ async def create_organization(
         if _intel_schema_missing(exc):
             raise HTTPException(status_code=503, detail=_MISSING_INTEL_TABLES) from exc
         raise
+    db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role="owner"))
+    await _intel_flush(db)
     await db.refresh(org)
     return org
 
@@ -161,18 +169,20 @@ async def create_organization(
 @router.get("/organizations", response_model=List[OrganizationOut])
 async def list_organizations(
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
     limit: int = Query(50, ge=1, le=200),
 ) -> List[Organization]:
-    res = await _intel_execute(db, select(Organization).order_by(Organization.created_at.desc()).limit(limit))
-    return list(res.scalars().all())
+    orgs = await list_user_organizations(db, user)
+    return [org for org, _role in orgs][:limit]
 
 
 @router.get("/organizations/{org_id}", response_model=OrganizationOut)
 async def get_organization(
     org_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Organization:
-    return await _get_org(db, org_id)
+    return await _get_org(db, org_id, user)
 
 
 @router.post("/organizations/{org_id}/connectors", response_model=ConnectorOut)
@@ -180,8 +190,9 @@ async def create_connector(
     org_id: str,
     body: ConnectorCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> CloudConnector:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     try:
         creds = encrypt_string(json.dumps(body.credentials))
     except Exception as exc:  # noqa: BLE001
@@ -203,8 +214,9 @@ async def create_connector(
 async def list_connectors(
     org_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> List[CloudConnector]:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     res = await _intel_execute(
         db,
         select(CloudConnector)
@@ -224,8 +236,9 @@ async def trigger_scan(
     connector_id: str,
     body: ScanCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> ScanJob:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     cres = await _intel_execute(
         db,
         select(CloudConnector).where(
@@ -263,10 +276,11 @@ async def trigger_scan(
 async def list_scans(
     org_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
     connector_id: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
 ) -> List[ScanJob]:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     q = select(ScanJob).where(ScanJob.organization_id == org_id)
     if connector_id:
         q = q.where(ScanJob.cloud_connector_id == connector_id)
@@ -280,8 +294,9 @@ async def get_scan(
     org_id: str,
     scan_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> ScanJob:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     return await _load_scan(db, org_id, scan_id)
 
 
@@ -290,11 +305,12 @@ async def get_scan_cost_summary(
     org_id: str,
     scan_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """
     Return 30-day account-level cost summary captured during scan (when CE permissions exist).
     """
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     await _load_scan(db, org_id, scan_id)
     snap = await _latest_snapshot_for_scan(db, scan_id)
     graph = snap.graph_json if isinstance(snap.graph_json, dict) else {}
@@ -319,11 +335,12 @@ async def get_scan_cost_summary(
 async def list_findings(
     org_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
     scan_id: Optional[str] = Query(None),
     category: Optional[str] = Query(None),
     limit: int = Query(100, ge=1, le=500),
 ) -> List[InfraFinding]:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     q = select(InfraFinding).where(InfraFinding.organization_id == org_id)
     if scan_id:
         q = q.where(InfraFinding.scan_job_id == scan_id)
@@ -339,11 +356,12 @@ async def get_scan_optimization_brief(
     org_id: str,
     scan_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """
     Build a practical optimization brief with savings target, top findings and user questions.
     """
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     await _load_scan(db, org_id, scan_id)
     snap = await _latest_snapshot_for_scan(db, scan_id)
     graph = snap.graph_json if isinstance(snap.graph_json, dict) else {}
@@ -394,8 +412,9 @@ async def create_report(
     org_id: str,
     body: ReportCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> InfraReport:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     if not body.scan_job_ids:
         raise HTTPException(status_code=400, detail="scan_job_ids must not be empty")
 
@@ -438,8 +457,9 @@ async def get_report(
     org_id: str,
     report_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> InfraReport:
-    return await _load_report(org_id, report_id, db)
+    return await _load_report(org_id, report_id, db, user)
 
 
 @router.get("/organizations/{org_id}/reports/{report_id}/export")
@@ -447,8 +467,9 @@ async def export_report_json(
     org_id: str,
     report_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Response:
-    report = await _load_report(org_id, report_id, db)
+    report = await _load_report(org_id, report_id, db, user)
     body = json.dumps(jsonable_encoder(report.summary_json), indent=2)
     return Response(
         content=body,
@@ -464,8 +485,9 @@ async def create_alert_rule(
     org_id: str,
     body: AlertRuleCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> AlertRule:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     rule = AlertRule(
         organization_id=org_id,
         name=body.name,
@@ -483,8 +505,9 @@ async def create_alert_rule(
 async def list_alert_rules(
     org_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> List[AlertRule]:
-    await _get_org(db, org_id)
+    await _get_org(db, org_id, user)
     res = await _intel_execute(
         db,
         select(AlertRule)

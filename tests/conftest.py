@@ -58,6 +58,24 @@ async def client(test_db: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     app.dependency_overrides.clear()
 
 
+async def signup(client: AsyncClient, email: str, company: str) -> dict:
+    r = await client.post(
+        "/api/v1/auth/signup",
+        json={"name": "Test User", "email": email, "password": "correct-horse-battery", "company": company},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def auth_client(client: AsyncClient) -> AsyncGenerator[AsyncClient, None]:
+    """Client signed in as the owner of organization slug "pytest-org"."""
+    session = await signup(client, "owner@pytest.example", "Pytest Org")
+    assert session["organizations"][0]["slug"] == "pytest-org"
+    client.headers["Authorization"] = f"Bearer {session['access_token']}"
+    yield client
+
+
 @pytest.fixture
 def sample_instance_data() -> dict:
     """Sample EC2 instance row."""

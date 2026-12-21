@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RadioTower, Play, RefreshCw, FileJson, AlertCircle, ChevronRight, X } from 'lucide-react'
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
-
-const LS_ORG_ID = 'cloudcost_intel_org_id'
+import { useAuth } from '../context/AuthContext'
 
 const severityStyles = {
   critical: 'bg-red-500/15 text-red-300 border-red-500/30',
@@ -18,9 +17,9 @@ function sleep(ms) {
 }
 
 export default function InfraIntelligence() {
-  const [orgId, setOrgId] = useState(() => localStorage.getItem(LS_ORG_ID) || '')
-  const [orgName, setOrgName] = useState('My Organization')
-  const [orgSlug, setOrgSlug] = useState('')
+  const { currentOrg } = useAuth()
+  const orgId = currentOrg?.id || ''
+  const orgSlug = currentOrg?.slug || ''
   const [connectors, setConnectors] = useState([])
   const [connectorName, setConnectorName] = useState('Primary AWS')
   const [awsCredsJson, setAwsCredsJson] = useState(
@@ -31,7 +30,7 @@ export default function InfraIntelligence() {
   const [activeScan, setActiveScan] = useState(null)
   const [findings, setFindings] = useState([])
   const [selectedFinding, setSelectedFinding] = useState(null)
-  const [reportExportUrl, setReportExportUrl] = useState('')
+  const [reportId, setReportId] = useState('')
   const [costSummary, setCostSummary] = useState(null)
   const [optimizationBrief, setOptimizationBrief] = useState(null)
   const [onboardingSources, setOnboardingSources] = useState([])
@@ -42,8 +41,6 @@ export default function InfraIntelligence() {
   const [sourceDetailsJson, setSourceDetailsJson] = useState('{\n  "notes": "initial setup"\n}')
   const [pageError, setPageError] = useState('')
   const [busy, setBusy] = useState(false)
-
-  const hasOrg = Boolean(orgId)
 
   const loadConnectors = useCallback(async () => {
     if (!orgId) return
@@ -62,32 +59,14 @@ export default function InfraIntelligence() {
   }, [orgId])
 
   const loadOnboarding = useCallback(async () => {
-    if (!orgId) return
+    if (!orgSlug) return
     const [sourcesRes, healthRes] = await Promise.all([
-      api.listFinopsOnboardingSources(orgId),
-      api.getFinopsOnboardingHealth(orgId),
+      api.listFinopsOnboardingSources(orgSlug),
+      api.getFinopsOnboardingHealth(orgSlug),
     ])
     setOnboardingSources(sourcesRes.data?.sources || [])
     setOnboardingHealth(healthRes.data?.summary || null)
-  }, [orgId])
-
-  const verifyOrg = useCallback(async () => {
-    const stored = localStorage.getItem(LS_ORG_ID)
-    if (!stored) return
-    try {
-      await api.intelligence.getOrganization(stored)
-      setOrgId(stored)
-      setPageError('')
-    } catch {
-      localStorage.removeItem(LS_ORG_ID)
-      setOrgId('')
-      setPageError('Saved workspace was removed. Create a new organization below.')
-    }
-  }, [])
-
-  useEffect(() => {
-    verifyOrg()
-  }, [verifyOrg])
+  }, [orgSlug])
 
   useEffect(() => {
     if (!orgId) return
@@ -114,26 +93,6 @@ export default function InfraIntelligence() {
       await sleep(150)
     }
     throw new Error('Scan timed out while polling — try again or check API logs.')
-  }
-
-  const createOrg = async () => {
-    setPageError('')
-    setBusy(true)
-    try {
-      const slug =
-        orgSlug.trim() ||
-        `org-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : String(Date.now()).slice(-8)}`
-      const { data } = await api.intelligence.createOrganization({
-        name: orgName.trim() || 'Organization',
-        slug: slug.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
-      })
-      localStorage.setItem(LS_ORG_ID, data.id)
-      setOrgId(data.id)
-    } catch (e) {
-      setPageError(formatApiError(e))
-    } finally {
-      setBusy(false)
-    }
   }
 
   const addConnector = async () => {
@@ -205,14 +164,14 @@ export default function InfraIntelligence() {
     }
     setBusy(true)
     setPageError('')
-    setReportExportUrl('')
+    setReportId('')
     try {
       const title = `Infra report ${new Date().toISOString().slice(0, 19)}`
       const { data } = await api.intelligence.createReport(orgId, {
         title,
         scan_job_ids: [activeScan.id],
       })
-      setReportExportUrl(api.intelligence.exportReportUrl(orgId, data.id))
+      setReportId(data.id)
     } catch (e) {
       setPageError(formatApiError(e))
     } finally {
@@ -220,9 +179,19 @@ export default function InfraIntelligence() {
     }
   }
 
-  const downloadReport = () => {
-    if (!reportExportUrl) return
-    window.open(reportExportUrl, '_blank', 'noopener,noreferrer')
+  const downloadReport = async () => {
+    if (!reportId) return
+    try {
+      const { data } = await api.intelligence.exportReport(orgId, reportId)
+      const url = URL.createObjectURL(data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `infra-report-${reportId}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setPageError(formatApiError(e))
+    }
   }
 
   const saveIngestionPath = async () => {
@@ -236,7 +205,7 @@ export default function InfraIntelligence() {
         throw new Error('Onboarding details must be valid JSON.')
       }
       await api.upsertFinopsOnboardingSource({
-        organization_slug: orgId,
+        organization_slug: orgSlug,
         source_type: sourceType,
         status: sourceStatus,
         freshness_status: freshnessStatus,
@@ -287,45 +256,7 @@ export default function InfraIntelligence() {
         </div>
       )}
 
-      {!hasOrg ? (
-        <div className="glass-card p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-white">Create workspace</h2>
-          <p className="text-sm text-slate-400">
-            One organization per browser for now (stored locally). Production will use server
-            accounts and SSO.
-          </p>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Display name</label>
-              <input
-                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-sm"
-                value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">
-                Slug (optional, lowercase)
-              </label>
-              <input
-                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-white text-sm"
-                placeholder="my-company"
-                value={orgSlug}
-                onChange={(e) => setOrgSlug(e.target.value)}
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={createOrg}
-            className="btn-primary inline-flex items-center gap-2 disabled:opacity-50"
-          >
-            {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ChevronRight className="w-4 h-4" />}
-            Create organization
-          </button>
-        </div>
-      ) : (
+      {orgId && (
         <>
           <div className="glass-card p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -455,7 +386,7 @@ export default function InfraIntelligence() {
           <div className="glass-card p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-white">AWS connector</h2>
-              <span className="text-xs text-slate-500 font-mono">org {orgId.slice(0, 8)}...</span>
+              <span className="text-xs text-slate-500">{currentOrg?.name}</span>
             </div>
             <p className="text-sm text-slate-400">
               Leave keys empty to run a <strong className="text-slate-300">demo stub</strong> scan.
@@ -628,7 +559,7 @@ export default function InfraIntelligence() {
                   <FileJson className="w-4 h-4" />
                   Generate JSON report
                 </button>
-                {reportExportUrl && (
+                {reportId && (
                   <button
                     type="button"
                     onClick={downloadReport}

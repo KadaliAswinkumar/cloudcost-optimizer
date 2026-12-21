@@ -19,6 +19,33 @@ const apiClient = axios.create({
   },
 })
 
+const TOKEN_KEY = 'cloudcost_token'
+export const UNAUTHORIZED_EVENT = 'cloudcost:unauthorized'
+
+export const authToken = {
+  get: () => localStorage.getItem(TOKEN_KEY),
+  set: (token) => localStorage.setItem(TOKEN_KEY, token),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+}
+
+apiClient.interceptors.request.use((config) => {
+  const token = authToken.get()
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isAuthCall = String(error.config?.url || '').includes('/api/v1/auth/')
+    if (error.response?.status === 401 && !isAuthCall && authToken.get()) {
+      authToken.clear()
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    }
+    return Promise.reject(error)
+  },
+)
+
 const intelligenceOrgBase = (orgId) => `/api/v1/intelligence/organizations/${orgId}`
 
 // API endpoints
@@ -29,6 +56,12 @@ export const api = {
   
   // Health
   health: () => apiClient.get('/health'),
+
+  auth: {
+    signup: (body) => apiClient.post('/api/v1/auth/signup', body),
+    login: (body) => apiClient.post('/api/v1/auth/login', body),
+    me: () => apiClient.get('/api/v1/auth/me'),
+  },
   
   // Instances (AWS)
   getInstances: (params) => apiClient.get('/api/v1/instances', { params }),
@@ -155,14 +188,8 @@ export const api = {
       apiClient.get(`${intelligenceOrgBase(orgId)}/scans/${scanId}/optimization-brief`),
     listFindings: (orgId, params) => apiClient.get(`${intelligenceOrgBase(orgId)}/findings`, { params }),
     createReport: (orgId, body) => apiClient.post(`${intelligenceOrgBase(orgId)}/reports`, body),
-    /** Absolute URL for opening report JSON export in a new tab (GitHub Pages + cross-origin API). */
-    exportReportUrl: (orgId, reportId) => {
-      const path = `${intelligenceOrgBase(orgId)}/reports/${reportId}/export`
-      const base = String(apiClient.defaults.baseURL || '').replace(/\/$/, '')
-      if (base) return `${base}${path}`
-      if (typeof window !== 'undefined') return `${window.location.origin}${path}`
-      return path
-    },
+    exportReport: (orgId, reportId) =>
+      apiClient.get(`${intelligenceOrgBase(orgId)}/reports/${reportId}/export`, { responseType: 'blob' }),
   },
 }
 

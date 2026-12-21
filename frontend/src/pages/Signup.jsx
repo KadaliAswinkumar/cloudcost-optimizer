@@ -5,6 +5,7 @@ import {
   Mail, 
   Lock, 
   User as UserIcon,
+  Building2,
   ArrowRight, 
   Loader2,
   Sparkles,
@@ -13,14 +14,16 @@ import {
   CheckCircle2
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { formatApiError } from '../utils/apiError'
 
 export default function Signup() {
   const navigate = useNavigate()
-  const { login } = useAuth()
+  const { signup } = useAuth()
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [formData, setFormData] = useState({
     name: '',
+    company: '',
     email: '',
     password: '',
     confirmPassword: ''
@@ -40,32 +43,21 @@ export default function Signup() {
         return
       }
 
-      // Validate password strength (basic)
-      if (formData.password.length < 6) {
-        setError('Password must be at least 6 characters')
+      if (formData.password.length < 8) {
+        setError('Password must be at least 8 characters')
         setLoading(false)
         return
       }
 
-      // Simple demo registration (replace with real API call in production)
-      if (formData.email && formData.password && formData.name) {
-        // Simulate API call
-        await new Promise(resolve => setTimeout(resolve, 1500))
-        
-        // Auto-login after signup
-        login({
-          email: formData.email,
-          name: formData.name,
-          id: Date.now()
-        })
-        
-        // Redirect to dashboard
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all fields')
-      }
+      await signup({
+        name: formData.name,
+        email: formData.email,
+        password: formData.password,
+        company: formData.company || null,
+      })
+      navigate('/dashboard', { replace: true })
     } catch (err) {
-      setError('Registration failed. Please try again.')
+      setError(formatApiError(err))
     } finally {
       setLoading(false)
     }
@@ -166,6 +158,23 @@ export default function Signup() {
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    Company <span className="text-slate-500 font-normal">(optional)</span>
+                  </label>
+                  <div className="relative">
+                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                    <input
+                      type="text"
+                      value={formData.company}
+                      onChange={(e) => setFormData({ ...formData, company: e.target.value })}
+                      placeholder="Acme Technologies Pvt Ltd"
+                      maxLength={200}
+                      className="w-full pl-11 pr-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-purple-500/50 transition-colors"
+                    />
+                  </div>
+                </div>
+
                 {/* Email */}
                 <div>
                   <label className="block text-sm font-medium text-slate-300 mb-2">
@@ -212,7 +221,7 @@ export default function Signup() {
                     </button>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    At least 6 characters
+                    At least 8 characters
                   </p>
                 </div>
 
