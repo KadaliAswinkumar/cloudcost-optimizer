@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RadioTower, Play, RefreshCw, FileJson, AlertCircle, ChevronRight, X } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { RadioTower, Play, RefreshCw, FileJson, AlertCircle, ChevronRight, X, Wrench } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
 import { useAuth } from '../context/AuthContext'
@@ -17,9 +17,31 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms))
 }
 
+function FixButton({ finding, onFix, busy }) {
+  if (finding.status === 'remediated') {
+    return <span className="text-xs text-emerald-300">Fixed</span>
+  }
+  if (!finding.remediation_json?.automated_fix) return null
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation()
+        onFix(finding)
+      }}
+      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-600/80 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-medium whitespace-nowrap"
+    >
+      <Wrench className="w-3 h-3" /> Fix safely
+    </button>
+  )
+}
+
 export default function InfraIntelligence() {
   const { currentOrg } = useAuth()
   const orgId = currentOrg?.id || ''
+  const navigate = useNavigate()
+  const [fixBusy, setFixBusy] = useState('')
   const orgSlug = currentOrg?.slug || ''
   const [connectors, setConnectors] = useState([])
   const [connectorName, setConnectorName] = useState('Primary AWS')
@@ -50,10 +72,38 @@ export default function InfraIntelligence() {
   }, [orgId])
 
   const loadScans = useCallback(async () => {
-    if (!orgId) return
+    if (!orgId) return []
     const { data } = await api.intelligence.listScans(orgId, { limit: 20 })
     setScans(data)
+    return data
   }, [orgId])
+
+  const loadScanDetails = useCallback(
+    async (scanId) => {
+      // Cost Explorer permissions may be missing; findings and the brief still load.
+      const [cs, brief] = await Promise.allSettled([
+        api.intelligence.getScanCostSummary(orgId, scanId),
+        api.intelligence.getOptimizationBrief(orgId, scanId),
+      ])
+      setCostSummary(cs.status === 'fulfilled' ? cs.value.data?.cost_summary || null : null)
+      setOptimizationBrief(brief.status === 'fulfilled' ? brief.value.data || null : null)
+    },
+    [orgId]
+  )
+
+  const openScan = useCallback(
+    async (scan) => {
+      setActiveScan(scan)
+      setFindings([])
+      setCostSummary(null)
+      setOptimizationBrief(null)
+      if (scan.status !== 'completed') return
+      const fr = await api.intelligence.listFindings(orgId, { scan_id: scan.id })
+      setFindings(fr.data)
+      await loadScanDetails(scan.id)
+    },
+    [orgId, loadScanDetails]
+  )
 
   const loadOnboarding = useCallback(async () => {
     if (!orgSlug) return
@@ -68,9 +118,15 @@ export default function InfraIntelligence() {
   useEffect(() => {
     if (!orgId) return
     loadConnectors().catch((e) => setPageError(formatApiError(e)))
-    loadScans().catch(() => {})
+    loadScans()
+      .then((list) => {
+        const latest = list.find((s) => s.status === 'completed')
+        if (latest) return openScan(latest)
+        return undefined
+      })
+      .catch(() => {})
     loadOnboarding().catch(() => {})
-  }, [orgId, loadConnectors, loadScans, loadOnboarding])
+  }, [orgId, loadConnectors, loadScans, loadOnboarding, openScan])
 
   const pollScan = async (scanId) => {
     const max = 60
@@ -135,18 +191,7 @@ export default function InfraIntelligence() {
       }
       setActiveScan(data)
       const finalScan = await pollScan(data.id)
-      if (finalScan?.status === 'completed') {
-        try {
-          const [cs, brief] = await Promise.all([
-            api.intelligence.getScanCostSummary(orgId, data.id),
-            api.intelligence.getOptimizationBrief(orgId, data.id),
-          ])
-          setCostSummary(cs.data?.cost_summary || null)
-          setOptimizationBrief(brief.data || null)
-        } catch {
-          // Cost Explorer permissions may be missing; findings can still be used.
-        }
-      }
+      if (finalScan?.status === 'completed') await loadScanDetails(data.id)
     } catch (e) {
       setPageError(formatApiError(e))
     } finally {
@@ -188,6 +233,21 @@ export default function InfraIntelligence() {
       URL.revokeObjectURL(url)
     } catch (e) {
       setPageError(formatApiError(e))
+    }
+  }
+
+  const startFix = async (finding) => {
+    setFixBusy(finding.id)
+    setPageError('')
+    try {
+      const { data } = await api.fixes.create(orgId, finding.id)
+      navigate(`/fixes?action=${data.id}`)
+    } catch (e) {
+      const existing = e?.response?.status === 409 && e.response.data?.detail?.action_id
+      if (existing) navigate(`/fixes?action=${existing}`)
+      else setPageError(formatApiError(e))
+    } finally {
+      setFixBusy('')
     }
   }
 
@@ -364,7 +424,7 @@ export default function InfraIntelligence() {
             </div>
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-6">
+          <div className="grid lg:grid-cols-3 gap-6">
             <div className="glass-card p-6">
               <h3 className="text-md font-semibold text-white mb-3">Recent scans</h3>
               {scans.length === 0 ? (
@@ -372,11 +432,17 @@ export default function InfraIntelligence() {
               ) : (
                 <ul className="space-y-2 text-sm">
                   {scans.map((s) => (
-                    <li
-                      key={s.id}
-                      className="flex justify-between gap-2 rounded-lg bg-slate-900/60 border border-slate-800 px-3 py-2"
-                    >
-                      <span className="font-mono text-xs text-slate-400 truncate">{s.id}</span>
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        onClick={() => openScan(s).catch((e) => setPageError(formatApiError(e)))}
+                        className={`w-full flex justify-between gap-2 rounded-lg border px-3 py-2 text-left hover:border-slate-600 ${
+                          activeScan?.id === s.id ? 'bg-primary-500/10 border-primary-500/40' : 'bg-slate-900/60 border-slate-800'
+                        }`}
+                      >
+                      <span className="text-xs text-slate-400 truncate">
+                        {s.created_at ? new Date(s.created_at.endsWith('Z') ? s.created_at : `${s.created_at}Z`).toLocaleString('en-IN') : s.id}
+                      </span>
                       <span
                         className={`shrink-0 text-xs font-medium ${
                           s.status === 'completed'
@@ -388,6 +454,7 @@ export default function InfraIntelligence() {
                       >
                         {s.status}
                       </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -404,7 +471,7 @@ export default function InfraIntelligence() {
               )}
             </div>
 
-            <div className="glass-card p-6">
+            <div className="glass-card p-6 lg:col-span-2">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-md font-semibold text-white">Findings</h3>
                 <span className="text-xs text-slate-500">{findingsSorted.length} items</span>
@@ -423,7 +490,8 @@ export default function InfraIntelligence() {
                         <th className="p-2">Severity</th>
                         <th className="p-2">Category</th>
                         <th className="p-2">Title</th>
-                        <th className="p-2 text-right">Est. $/mo</th>
+                        <th className="p-2 text-right whitespace-nowrap">$/mo</th>
+                        <th className="p-2 text-right">Fix</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -448,6 +516,9 @@ export default function InfraIntelligence() {
                             {f.estimated_monthly_savings != null
                               ? String(f.estimated_monthly_savings)
                               : '—'}
+                          </td>
+                          <td className="p-2 text-right">
+                            <FixButton finding={f} onFix={startFix} busy={fixBusy === f.id} />
                           </td>
                         </tr>
                       ))}
@@ -590,6 +661,12 @@ export default function InfraIntelligence() {
             </div>
             <div className="p-4 overflow-y-auto text-sm text-slate-300 space-y-4">
               <p>{selectedFinding.description}</p>
+              {selectedFinding.remediation_json?.automated_fix && selectedFinding.status !== 'remediated' && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+                  <p className="text-emerald-200 text-sm">This can be fixed automatically after a dry run and your approval.</p>
+                  <FixButton finding={selectedFinding} onFix={startFix} busy={fixBusy === selectedFinding.id} />
+                </div>
+              )}
               <div>
                 <p className="text-xs font-semibold text-slate-500 mb-1">Evidence</p>
                 <pre className="text-[11px] font-mono bg-slate-950 rounded-lg p-3 overflow-x-auto text-slate-400">

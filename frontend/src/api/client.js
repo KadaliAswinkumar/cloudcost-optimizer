@@ -232,6 +232,21 @@ export const api = {
     exportReport: (orgId, reportId) =>
       apiClient.get(`${intelligenceOrgBase(orgId)}/reports/${reportId}/export`, { responseType: 'blob' }),
   },
+
+  // Safe fixes (plan, dry run, approve, apply, roll back)
+  fixes: {
+    catalog: () => apiClient.get('/api/v1/intelligence/remediation/catalog'),
+    list: (orgId) => apiClient.get(`${intelligenceOrgBase(orgId)}/actions`),
+    get: (orgId, actionId) => apiClient.get(`${intelligenceOrgBase(orgId)}/actions/${actionId}`),
+    create: (orgId, findingId) => apiClient.post(`${intelligenceOrgBase(orgId)}/actions`, { finding_id: findingId }),
+    dryRun: (orgId, actionId) => apiClient.post(`${intelligenceOrgBase(orgId)}/actions/${actionId}/dry-run`),
+    approve: (orgId, actionId, note) =>
+      apiClient.post(`${intelligenceOrgBase(orgId)}/actions/${actionId}/approve`, { note: note || null }),
+    execute: (orgId, actionId) => apiClient.post(`${intelligenceOrgBase(orgId)}/actions/${actionId}/execute`),
+    rollback: (orgId, actionId, note) =>
+      apiClient.post(`${intelligenceOrgBase(orgId)}/actions/${actionId}/rollback`, { note: note || null }),
+    cancel: (orgId, actionId) => apiClient.post(`${intelligenceOrgBase(orgId)}/actions/${actionId}/cancel`, {}),
+  },
 }
 
 export default apiClient

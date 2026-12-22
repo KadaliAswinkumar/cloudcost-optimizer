@@ -31,6 +31,7 @@ from src.models.finops_traction import (
 from src.models.auth import OrganizationMember, User
 from src.models.billing import BillingCostDaily, BillingImport
 from src.models.savings import SavingsLead, SavingsReport
+from src.models.remediation import RemediationAction
 
 __all__ = [
     # AWS Models
@@ -69,5 +70,7 @@ __all__ = [
     # Savings scan
     "SavingsLead",
     "SavingsReport",
+    # Safe fixes
+    "RemediationAction",
 ]
 

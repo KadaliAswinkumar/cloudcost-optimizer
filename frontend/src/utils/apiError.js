@@ -15,7 +15,7 @@ export function formatApiError(err) {
       })
       .join('; ')
   }
-  if (d && typeof d === 'object') return JSON.stringify(d)
+  if (d && typeof d === 'object') return typeof d.message === 'string' ? d.message : JSON.stringify(d)
   const code = err.response.status
   return err.message || `Request failed (${code})`
 }

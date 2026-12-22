@@ -257,6 +257,44 @@ def smoke_infra(c: httpx.Client) -> None:
         rep = r.json()["id"]
         call(c, "GET", f"{v}/{org}/reports/{rep}")
         call(c, "GET", f"{v}/{org}/reports/{rep}/export")
+    smoke_fixes(c, org)
+
+
+def _wait_status(c: httpx.Client, url: str, pending: tuple) -> str:
+    status = pending[0]
+    for _ in range(40):
+        status = c.get(url).json()["status"]
+        if status not in pending:
+            break
+        time.sleep(0.25)
+    return status
+
+
+def smoke_fixes(c: httpx.Client, org: str) -> None:
+    """Safe fix lifecycle on the demo connector: dry run, approve, apply (background), roll back."""
+    v = f"/api/v1/intelligence/organizations/{org}"
+    call(c, "GET", "/api/v1/intelligence/remediation/catalog")
+    findings = c.get(f"{v}/findings").json()
+    fixable = [f for f in findings if (f.get("remediation_json") or {}).get("automated_fix")]
+    if len(fixable) < 3:
+        RESULTS.append(("CHECK", "3 fixable demo findings", 0, False, f"found {len(fixable)}"))
+        return
+    idle = next(f for f in fixable if f["rule_id"] == "cost.ec2.idle_instance")
+    r = call(c, "POST", f"{v}/actions", ok=(201,), json={"finding_id": idle["id"]})
+    if r is None or r.status_code != 201:
+        return
+    action = r.json()["id"]
+    url = f"{v}/actions/{action}"
+    call(c, "POST", f"{v}/actions", ok=(409,), json={"finding_id": idle["id"]})
+    call(c, "POST", f"{url}/execute", ok=(409,))
+    call(c, "POST", f"{url}/approve", json={"note": "smoke"})
+    call(c, "POST", f"{url}/execute")
+    status = _wait_status(c, url, ("executing",))
+    RESULTS.append(("FIX", f"{url} applied", 0, status == "succeeded", f"status={status}"))
+    call(c, "POST", f"{url}/rollback", json={})
+    status = _wait_status(c, url, ("rolling_back",))
+    RESULTS.append(("FIX", f"{url} rolled back", 0, status == "rolled_back", f"status={status}"))
+    call(c, "GET", f"{v}/actions")
 
 
 def main() -> int:

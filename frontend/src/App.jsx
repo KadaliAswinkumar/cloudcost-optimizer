@@ -24,6 +24,7 @@ const TermsOfService = lazy(() => import('./pages/TermsOfService'))
 const SupportCenter = lazy(() => import('./pages/SupportCenter'))
 const SavingsReport = lazy(() => import('./pages/SavingsReport'))
 const Leads = lazy(() => import('./pages/Leads'))
+const SafeFixes = lazy(() => import('./pages/SafeFixes'))
 
 function PageLoader() {
   return (
@@ -110,6 +111,13 @@ function App() {
             <ProtectedRoute>
               <Layout>
                 <PriceComparison />
+              </Layout>
+            </ProtectedRoute>
+          } />
+          <Route path="/fixes" element={
+            <ProtectedRoute>
+              <Layout>
+                <SafeFixes />
               </Layout>
             </ProtectedRoute>
           } />

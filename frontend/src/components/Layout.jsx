@@ -15,6 +15,7 @@ import {
   PieChart,
   Gauge,
   Inbox,
+  ShieldCheck,
 } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -24,6 +25,7 @@ const navigation = [
   { name: 'Cost Intelligence (FinOps)', href: '/finops', icon: PieChart },
   { name: 'Savings Readiness', href: '/readiness', icon: Gauge },
   { name: 'Infrastructure Intelligence', href: '/infra-intelligence', icon: RadioTower },
+  { name: 'Safe Fixes', href: '/fixes', icon: ShieldCheck },
   { name: 'CloudCost AI™', href: '/ai', icon: Sparkles },
   { name: 'Spot Intelligence™', href: '/spot-intelligence', icon: Zap },
   { name: 'Get Recommendations', href: '/recommendations', icon: Sparkles },

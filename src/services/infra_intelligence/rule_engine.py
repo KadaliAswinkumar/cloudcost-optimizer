@@ -9,6 +9,8 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.services.remediation.pricing import ec2_monthly_usd, gp2_to_gp3_monthly_savings, gp3_target
+
 
 def _port_range(
     from_port: Any, to_port: Any, protocol: str
@@ -115,7 +117,32 @@ def evaluate_graph(graph: Dict[str, Any], connector_id: str) -> List[Dict[str, A
             itype = str(attrs.get("instance_type") or "")
             cpu_avg = float(attrs.get("cpu_avg_14d_pct") or 0)
             cpu_max = float(attrs.get("cpu_max_14d_pct") or 0)
-            if attrs.get("state") == "running" and cpu_avg > 0 and cpu_avg < 15:
+            if attrs.get("state") == "running" and 0 < cpu_avg < 2 and cpu_max < 5:
+                findings.append(
+                    {
+                        "rule_id": "cost.ec2.idle_instance",
+                        "rule_version": "1.0.0",
+                        "category": "cost",
+                        "severity": "high",
+                        "title": "EC2 instance is idle",
+                        "description": (
+                            f"Instance {res.get('id')} ({itype}) averaged {cpu_avg:.1f}% CPU and never went above "
+                            f"{cpu_max:.1f}% in 14 days. Stopping it ends compute charges; it can be started again."
+                        ),
+                        "evidence_json": {"connector_id": connector_id, "resource": res},
+                        "remediation_json": {
+                            "steps": [
+                                "Confirm with the owner that nothing depends on the instance.",
+                                "Stop the instance; EBS volumes and configuration are kept.",
+                                "Terminate it later if nobody asks for it back.",
+                            ],
+                            "automated_fix": "ec2.stop_instance",
+                        },
+                        "estimated_monthly_savings": Decimal(str(ec2_monthly_usd(itype))),
+                        "resource_key": f"{provider}:{res.get('id')}:idle",
+                    }
+                )
+            elif attrs.get("state") == "running" and cpu_avg > 0 and cpu_avg < 15:
                 findings.append(
                     {
                         "rule_id": "cost.ec2.low_cpu_utilization_rightsize",
@@ -182,12 +209,42 @@ def evaluate_graph(graph: Dict[str, Any], connector_id: str) -> List[Dict[str, A
                             "steps": [
                                 "Snapshot if retention is required, then delete the volume.",
                                 "Attach to an instance if still needed.",
-                            ]
+                            ],
+                            "automated_fix": "ebs.snapshot_and_delete",
                         },
                         "estimated_monthly_savings": est,
                         "resource_key": f"{provider}:{res.get('id')}",
                     }
                 )
+
+            elif str(attrs.get("volume_type") or "").lower() == "gp2":
+                size = int(attrs.get("size_gb") or 0)
+                saving = gp2_to_gp3_monthly_savings(size)
+                if saving >= 1:
+                    iops, throughput = gp3_target(size)
+                    findings.append(
+                        {
+                            "rule_id": "cost.ebs.gp2_to_gp3",
+                            "rule_version": "1.0.0",
+                            "category": "cost",
+                            "severity": "low",
+                            "title": "EBS volume can move from gp2 to gp3",
+                            "description": (
+                                f"Volume {res.get('id')} ({size} GiB) uses gp2. gp3 is 20% cheaper per GiB and, "
+                                f"at {iops} IOPS and {throughput} MB/s, at least as fast. The change is online."
+                            ),
+                            "evidence_json": {"connector_id": connector_id, "resource": res},
+                            "remediation_json": {
+                                "steps": [
+                                    f"Modify the volume to gp3 with {iops} IOPS and {throughput} MB/s.",
+                                    "No downtime or detach needed; the volume stays in use.",
+                                ],
+                                "automated_fix": "ebs.modify_gp2_to_gp3",
+                            },
+                            "estimated_monthly_savings": Decimal(str(saving)),
+                            "resource_key": f"{provider}:{res.get('id')}:gp3",
+                        }
+                    )
 
         if rtype == "security_group":
             for row in attrs.get("ingress") or []:
