@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, ChevronUp, DownloadCloud, Database, FileUp, Loader2, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, DownloadCloud, Database, FileText, FileUp, Loader2, Sparkles, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import { formatApiError } from '../utils/apiError'
 import { formatMoney } from '../utils/money'
@@ -107,14 +107,26 @@ export default function BillingImportPanel({ orgSlug, orgId, onImported }) {
     })
   }
 
+  const createReport = () =>
+    run('report', async () => {
+      const { data } = await api.savings.createOrgReport(orgSlug)
+      setMessage({
+        kind: 'success',
+        text: `Savings report ready: ${formatMoney(data.monthly_savings, data.currency)}/month identified.`,
+        href: `/report/${data.token}`,
+      })
+      setOpen(true)
+    })
+
   const imports = state?.imports || []
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/40">
+      <div className="flex items-center gap-2 pr-3">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
+        className="flex-1 flex items-center justify-between gap-3 px-4 py-3 text-left"
       >
         <span className="flex items-center gap-2 text-white font-medium">
           <Database className="w-5 h-5 text-cyan-400" />
@@ -129,6 +141,18 @@ export default function BillingImportPanel({ orgSlug, orgId, onImported }) {
         </span>
         {open ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
       </button>
+      {state?.has_data && (
+        <button
+          type="button"
+          onClick={createReport}
+          disabled={busy === 'report'}
+          className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-medium"
+        >
+          {busy === 'report' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+          Savings report
+        </button>
+      )}
+      </div>
 
       {open && (
         <div className="px-4 pb-4 space-y-4">
@@ -142,6 +166,11 @@ export default function BillingImportPanel({ orgSlug, orgId, onImported }) {
               }`}
             >
               {message.text}
+              {message.href && (
+                <Link to={message.href} target="_blank" rel="noopener" className="ml-2 underline font-medium">
+                  Open report
+                </Link>
+              )}
             </div>
           )}
 

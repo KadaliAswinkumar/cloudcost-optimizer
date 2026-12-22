@@ -34,6 +34,7 @@ from src.api.routes.infra_intelligence import router as infra_intelligence_route
 from src.api.routes.finops_dashboard import router as finops_dashboard_router
 from src.api.routes.auth import router as auth_router
 from src.api.routes.billing import router as billing_router
+from src.api.routes.savings_scan import router as savings_scan_router
 
 # Configure logging
 logging.basicConfig(
@@ -174,6 +175,7 @@ app.include_router(spot_intelligence_router, prefix="/api/v1")  # Spot Intellige
 app.include_router(infra_intelligence_router, prefix="/api/v1")
 app.include_router(finops_dashboard_router, prefix="/api/v1")
 app.include_router(billing_router, prefix="/api/v1")
+app.include_router(savings_scan_router, prefix="/api/v1")
 
 # Only include debug endpoints in development mode
 if settings.debug:

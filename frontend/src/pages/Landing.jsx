@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import SavingsScanForm from '../components/SavingsScanForm'
 import {
   ArrowRight,
   BarChart3,
@@ -19,6 +21,12 @@ import {
 } from 'lucide-react'
 
 export default function Landing() {
+  const { hash } = useLocation()
+
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash])
+
   const services = [
     {
       icon: Sparkles,
@@ -132,6 +140,7 @@ export default function Landing() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <a href="#free-scan" className="hidden sm:inline px-4 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 text-sm">Free savings scan</a>
               <Link to="/support" className="px-4 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 text-sm">Support</Link>
               <Link
                 to="/login"
@@ -161,20 +170,20 @@ export default function Landing() {
             Cost Calculator, FinOps dashboards, Infra diagnostics, and investor reporting into one execution system.
           </p>
 
-          <div className="flex items-center justify-center gap-4 mb-10">
+          <div className="flex flex-wrap items-center justify-center gap-4 mb-10">
+            <a
+              href="#free-scan"
+              className="px-8 py-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-600 hover:to-cyan-600 text-white font-semibold text-lg flex items-center gap-2 transition-all shadow-2xl shadow-emerald-500/20"
+            >
+              Get a free savings scan
+              <ArrowRight className="w-5 h-5" />
+            </a>
             <Link
               to="/signup"
-              className="px-8 py-4 rounded-xl bg-gradient-to-r from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600 text-white font-semibold text-lg flex items-center gap-2 transition-all shadow-2xl shadow-purple-500/30"
-            >
-              Start Free
-              <ArrowRight className="w-5 h-5" />
-            </Link>
-            <a
-              href="#platform"
               className="px-8 py-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-lg transition-all"
             >
-              Explore Services
-            </a>
+              Start Free
+            </Link>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto">
@@ -183,6 +192,34 @@ export default function Landing() {
             <div className="glass-card p-4"><p className="text-2xl font-bold text-white">5+</p><p className="text-xs text-slate-400">Onboarding paths supported</p></div>
             <div className="glass-card p-4"><p className="text-2xl font-bold text-white">E2E</p><p className="text-xs text-slate-400">Action-to-verification tracking</p></div>
           </div>
+        </div>
+      </div>
+
+      <div id="free-scan" className="container mx-auto px-6 py-16 scroll-mt-6">
+        <div className="grid lg:grid-cols-2 gap-10 items-start">
+          <div className="lg:sticky lg:top-8">
+            <p className="text-sm font-semibold text-emerald-300 uppercase tracking-wide">Free savings scan</p>
+            <h2 className="text-4xl font-bold text-white mt-2 mb-4">Find out what your cloud bill is wasting, in rupees, within 24 hours</h2>
+            <p className="text-slate-300 mb-6">
+              Share your monthly bill export and get a report that shows where the savings are, how much each fix is worth,
+              and how to do it. Attach the file and the report is ready in under a minute.
+            </p>
+            <div className="space-y-3">
+              {[
+                'Commitment gaps: production compute and databases still on on-demand rates',
+                'Non-production environments running nights and weekends',
+                'Spend spikes, storage that should be tiered, and data transfer leaks',
+                'India-specific checks such as GST input tax credit on AWS India invoices',
+              ].map((point) => (
+                <div key={point} className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 mt-1 shrink-0" />
+                  <p className="text-slate-300">{point}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-sm text-slate-500 mt-6">No cloud credentials needed. No cost and no obligation.</p>
+          </div>
+          <SavingsScanForm />
         </div>
       </div>
 
@@ -297,6 +334,7 @@ export default function Landing() {
         <div className="container mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-4">
           <span className="text-slate-400 text-sm">© 2026 CloudCost Optimizer. All rights reserved.</span>
           <div className="flex items-center gap-6 text-sm text-slate-400">
+            <a href="#free-scan" className="hover:text-white transition-colors">Free scan</a>
             <a href="#platform" className="hover:text-white transition-colors">Platform</a>
             <Link to="/privacy" className="hover:text-white transition-colors">Privacy</Link>
             <Link to="/terms" className="hover:text-white transition-colors">Terms</Link>

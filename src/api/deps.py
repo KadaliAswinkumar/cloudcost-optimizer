@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import decode_access_token
 from src.models.auth import OrganizationMember, User
@@ -39,6 +40,16 @@ async def get_current_user(
     user = await db.get(User, user_id)
     if user is None:
         raise _unauthorized()
+    return user
+
+
+def is_admin(user: User) -> bool:
+    return user.email.lower() in settings.admin_email_set
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admins only.")
     return user
 
 

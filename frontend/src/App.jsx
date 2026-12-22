@@ -22,6 +22,8 @@ const SavingsReadiness = lazy(() => import('./pages/SavingsReadiness'))
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const TermsOfService = lazy(() => import('./pages/TermsOfService'))
 const SupportCenter = lazy(() => import('./pages/SupportCenter'))
+const SavingsReport = lazy(() => import('./pages/SavingsReport'))
+const Leads = lazy(() => import('./pages/Leads'))
 
 function PageLoader() {
   return (
@@ -45,6 +47,7 @@ function App() {
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/terms" element={<TermsOfService />} />
           <Route path="/support" element={<SupportCenter />} />
+          <Route path="/report/:token" element={<SavingsReport />} />
           
           {/* Protected Routes - All inside Layout */}
           <Route path="/dashboard" element={
@@ -107,6 +110,13 @@ function App() {
             <ProtectedRoute>
               <Layout>
                 <PriceComparison />
+              </Layout>
+            </ProtectedRoute>
+          } />
+          <Route path="/leads" element={
+            <ProtectedRoute>
+              <Layout>
+                <Leads />
               </Layout>
             </ProtectedRoute>
           } />

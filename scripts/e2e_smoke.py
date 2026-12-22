@@ -135,6 +135,33 @@ def smoke_billing(c: httpx.Client, slug: str) -> None:
         call(c, "POST", f"{v}/upload", ok=(201,), params=q, files={"file": ("focus-sample.csv", sample, "text/csv")})
 
 
+def smoke_savings(c: httpx.Client, slug: str) -> None:
+    """Public lead + instant report, org report from imported billing, admin gate."""
+    v = "/api/v1"
+    lead = {
+        "name": "Smoke Lead", "email": f"lead-{uuid.uuid4().hex[:8]}@example.com",
+        "company": "Smoke Lead Co", "monthly_spend_band": "25l_1cr", "clouds": "aws",
+    }
+    public = httpx.Client(base_url=str(c.base_url), timeout=60)
+    call(public, "POST", f"{v}/savings-scan/requests", ok=(422,), data={**lead, "email": "bad"})
+    r = call(public, "POST", f"{v}/savings-scan/requests", ok=(201,), data=lead,
+             files={"file": ("focus-sample.csv", SAMPLE_FOCUS.read_bytes(), "text/csv")})
+    if r is not None and r.status_code == 201:
+        report = r.json().get("report")
+        if not report:
+            RESULTS.append(("CHECK", "lead upload returns report", 201, False, str(r.json())[:160]))
+        else:
+            call(public, "GET", f"{v}/savings-scan/reports/{report['token']}")
+    call(public, "GET", f"{v}/savings-scan/reports/no-such-token", ok=(404,))
+    call(public, "GET", f"{v}/admin/leads", ok=(401,))
+    public.close()
+
+    org = call(c, "POST", f"{v}/finops/savings-report", ok=(201,), params={"organization_slug": slug})
+    if org is not None and org.status_code == 201:
+        call(c, "GET", f"{v}/savings-scan/reports/{org.json()['token']}")
+    call(c, "GET", f"{v}/admin/leads", ok=(403,))
+
+
 def smoke_finops(c: httpx.Client, slug: str) -> None:
     v = "/api/v1/finops"
     q = {"organization_slug": slug}
@@ -242,6 +269,7 @@ def main() -> int:
         smoke_catalog(c)
         smoke_finops(c, slug)
         smoke_billing(c, slug)
+        smoke_savings(c, slug)
         smoke_infra(c)
 
     failures = [r for r in RESULTS if not r[3]]

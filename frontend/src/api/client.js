@@ -168,6 +168,26 @@ export const api = {
       }),
   },
 
+  savings: {
+    /** Public: fields is a plain object; file is optional. */
+    requestScan: (fields, file) => {
+      const form = new FormData()
+      Object.entries(fields).forEach(([k, v]) => form.append(k, v ?? ''))
+      if (file) form.append('file', file)
+      return apiClient.post('/api/v1/savings-scan/requests', form, { timeout: 5 * 60 * 1000 })
+    },
+    getReport: (token) => apiClient.get(`/api/v1/savings-scan/reports/${encodeURIComponent(token)}`),
+    createOrgReport: (organizationSlug) =>
+      apiClient.post('/api/v1/finops/savings-report', null, { params: { organization_slug: organizationSlug } }),
+    listLeads: (status) => apiClient.get('/api/v1/admin/leads', { params: status ? { status } : {} }),
+    updateLead: (leadId, body) => apiClient.patch(`/api/v1/admin/leads/${leadId}`, body),
+    attachLeadReport: (leadId, file) => {
+      const form = new FormData()
+      form.append('file', file)
+      return apiClient.post(`/api/v1/admin/leads/${leadId}/report`, form, { timeout: 5 * 60 * 1000 })
+    },
+  },
+
   // CloudCost AI™
   getAIRecommendations: (data) => 
     apiClient.post('/api/v1/ai/recommend', data),

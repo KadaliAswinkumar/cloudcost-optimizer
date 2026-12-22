@@ -30,6 +30,7 @@ from src.models.finops_traction import (
 )
 from src.models.auth import OrganizationMember, User
 from src.models.billing import BillingCostDaily, BillingImport
+from src.models.savings import SavingsLead, SavingsReport
 
 __all__ = [
     # AWS Models
@@ -65,5 +66,8 @@ __all__ = [
     # Imported billing data
     "BillingImport",
     "BillingCostDaily",
+    # Savings scan
+    "SavingsLead",
+    "SavingsReport",
 ]
 

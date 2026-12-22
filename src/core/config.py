@@ -108,10 +108,21 @@ class Settings(BaseSettings):
         validation_alias="INTELLIGENCE_SCAN_SYNCHRONOUS",
     )
 
+    # Savings reports are shown in INR; USD bills are converted at this rate.
+    usd_inr_rate: float = Field(default=86.0, validation_alias="USD_INR_RATE")
+    # Comma-separated emails that can see savings-scan leads.
+    admin_emails: str = Field(default="", validation_alias="ADMIN_EMAILS")
+    # Optional Slack-compatible incoming webhook notified on each new lead.
+    lead_webhook_url: Optional[str] = Field(default=None, validation_alias="LEAD_WEBHOOK_URL")
+
     log_level: str = Field(default="INFO")
     log_format: str = Field(default="json")
 
     aws_regions: List[str] = Field(default_factory=_default_aws_regions)
+
+    @property
+    def admin_email_set(self) -> set:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def cors_origins_list(self) -> List[str]:

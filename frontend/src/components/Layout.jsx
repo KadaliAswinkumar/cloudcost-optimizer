@@ -14,6 +14,7 @@ import {
   RadioTower,
   PieChart,
   Gauge,
+  Inbox,
 } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -31,11 +32,14 @@ const navigation = [
   { name: 'Cost Calculator', href: '/calculator', icon: Calculator },
 ]
 
+const adminNavigation = [{ name: 'Leads', href: '/leads', icon: Inbox }]
+
 export default function Layout({ children }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const navItems = user?.is_admin ? [...navigation, ...adminNavigation] : navigation
 
   const handleLogout = () => {
     logout()
@@ -67,7 +71,7 @@ export default function Layout({ children }) {
           {/* Navigation */}
           <nav className="flex flex-1 flex-col">
             <ul role="list" className="flex flex-1 flex-col gap-y-2">
-              {navigation.map((item) => {
+              {navItems.map((item) => {
                 const isActive = location.pathname === item.href
                 return (
                   <li key={item.name}>
@@ -166,7 +170,7 @@ export default function Layout({ children }) {
               </button>
             </div>
             <nav className="flex flex-col gap-2">
-              {navigation.map((item) => {
+              {navItems.map((item) => {
                 const isActive = location.pathname === item.href
                 return (
                   <Link

@@ -15,23 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user, list_user_organizations
+from src.api.deps import get_current_user, is_admin, list_user_organizations
 from src.core.database import get_db
+from src.core.validators import normalize_email
 from src.core.security import create_access_token, hash_password, verify_password
 from src.models.auth import OrganizationMember, User
 from src.models.infra_intelligence import Organization
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
-
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def _normalize_email(v: object) -> str:
-    email = str(v or "").strip().lower()
-    if not _EMAIL_RE.match(email) or len(email) > 254:
-        raise ValueError("Enter a valid email address")
-    return email
-
 
 class SignupRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
@@ -41,8 +32,8 @@ class SignupRequest(BaseModel):
 
     @field_validator("email", mode="before")
     @classmethod
-    def normalize_email(cls, v: object) -> str:
-        return _normalize_email(v)
+    def check_email(cls, v: object) -> str:
+        return normalize_email(v)
 
 
 class LoginRequest(BaseModel):
@@ -51,8 +42,8 @@ class LoginRequest(BaseModel):
 
     @field_validator("email", mode="before")
     @classmethod
-    def normalize_email(cls, v: object) -> str:
-        return _normalize_email(v)
+    def check_email(cls, v: object) -> str:
+        return normalize_email(v)
 
 
 def _slugify(text: str) -> str:
@@ -72,7 +63,7 @@ async def _session_payload(db: AsyncSession, user: User) -> Dict[str, Any]:
     return {
         "access_token": create_access_token(user.id),
         "token_type": "bearer",
-        "user": {"id": user.id, "email": user.email, "name": user.name},
+        "user": {"id": user.id, "email": user.email, "name": user.name, "is_admin": is_admin(user)},
         "organizations": [
             {"id": org.id, "name": org.name, "slug": org.slug, "role": role} for org, role in orgs
         ],
